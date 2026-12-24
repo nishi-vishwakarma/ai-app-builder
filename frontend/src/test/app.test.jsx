@@ -11,7 +11,7 @@ import { DeleteDialog } from '../pages/Project.jsx'
 import { TestResult, TestTab } from '../components/Testing.jsx'
 import { ChangeTab, Review } from '../components/Changes.jsx'
 import Settings, { Problems } from '../pages/Settings.jsx'
-import { Choices } from '../pages/Project.jsx'
+import { Choices, Overview } from '../pages/Project.jsx'
 import { QualityNotes, plainIssue } from '../components/QualityNotes.jsx'
 import { SendToGitHub, changeName } from '../components/SendToGitHub.jsx'
 import { GitHubAccount, GitHubReturnNotice } from '../components/GitHubConnect.jsx'
@@ -400,6 +400,21 @@ describe('third retest', () => {
     expect(screen.queryByRole('link', { name: /open it/ })).toBeNull()
     const sent = calls.find((c) => c.path === '/api/projects/4/run').body
     expect(sent).toMatchObject({ command: 'npm:start', preview: true, timeout_seconds: 1800 })
+    expect(screen.queryByPlaceholderText(/extra words/)).toBeNull() // a web app takes no typed input
+    expect(screen.queryByText(/Buy milk/)).toBeNull()
+  })
+  it('the Overview of a project imported from GitHub has a Start button', async () => {
+    const env = { backend: { selected: 'host' }, components: [{ path: '', stack: 'node', installed: null, install_required_for: [],
+      commands: [{ key: 'npm:start', kind: 'run', label: 'npm run start', server: true, accepts_args: true }] }] }
+    fakeApi({
+      'GET /api/github/4/summary': { analysis: {}, repository: { cloned_at: '2026-12-25T10:00:00Z' } },
+      'GET /api/projects/4/preview': { static_url: null, web_app: { component: '', stack: 'node', command: 'npm:start', label: 'npm run start' } },
+      'GET /api/projects/4/environment': env,
+      'GET /api/projects/4/status': {},
+    })
+    wrap(<Overview project={{ id: 4, project_type: 'github', status: 'ready', name: 'me/board', updated_at: '2026-12-25T10:00:00Z' }} onJob={() => {}} />)
+    expect(await screen.findByRole('button', { name: /Start the app/ })).toBeInTheDocument()
+    expect(screen.getByText('Try your app')).toBeInTheDocument()
   })
   it('explains quality warnings in plain words', () => {
     expect(plainIssue({ message: "'requests' is only available as an indirect dependency; declare it explicitly" }))

@@ -243,7 +243,7 @@ export function ExploreApp({ projectId }) {
               </select>
             )}
             {(cli.find((c) => c.key === command) || cli[0]).accepts_args && (
-              <input type="text" value={args} onChange={(e) => setArgs(e.target.value)} placeholder='What to tell it, e.g. add "Buy milk"' style={{ maxWidth: 360 }} />
+              <input type="text" value={args} onChange={(e) => setArgs(e.target.value)} placeholder='Optional: extra words to give it, e.g. --help' style={{ maxWidth: 360 }} />
             )}
             <button className="primary" disabled={busy || otherRun} onClick={startCli}><Icon name="play" size={13} />Run it</button>
           </div>

@@ -157,17 +157,17 @@ export function DeleteDialog({ project, onClose, onDone }) {
   )
 }
 
-function Overview({ project, onJob }) {
+export function Overview({ project, onJob }) {
   const [info, setInfo] = useState(null)
   const [error, setError] = useState(null)
   const isGit = project.project_type === 'github'
   useEffect(() => {
     api(isGit ? `/api/github/${project.id}/summary` : `/api/projects/${project.id}/generation`).then(setInfo).catch(setError)
   }, [project.id, project.status, isGit])
-  const explore = !isGit && project.status === 'ready' && <ExploreApp projectId={project.id} />
+  const explore = project.status === 'ready' && <ExploreApp projectId={project.id} />
   if (error) return <>{explore}<ErrorNote error={error} /></>
   if (!info) return <Spinner label="Loading…" />
-  return isGit ? <><RepoOverview summary={info} project={project} onJob={onJob} /><ReadmeCard projectId={project.id} refreshKey={project.updated_at} title="Its README" /></>
+  return isGit ? <>{explore}<RepoOverview summary={info} project={project} onJob={onJob} /><ReadmeCard projectId={project.id} refreshKey={project.updated_at} title="Its README" /></>
     : <>{explore}<AppOverview project={project} gen={info} onJob={onJob} /></>
 }
 

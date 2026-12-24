@@ -137,8 +137,8 @@ function TryIt({ projectId, commands, disabled, onStart, flow, onDone, blocker }
             {commands.map((c) => <option key={c.key} value={c.key}>{name(c)}</option>)}
           </select>
         )}
-        {cmd.accepts_args && <input type="text" value={args} onChange={(e) => setArgs(e.target.value)} placeholder="Options, e.g. add &quot;Buy milk&quot;" style={{ maxWidth: 360 }} />}
-        <button className="primary" disabled={disabled} onClick={() => onStart({ command: cmd.key, args: args.trim() ? args.trim().match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, '')) : [],
+        {cmd.accepts_args && !cmd.server && <input type="text" value={args} onChange={(e) => setArgs(e.target.value)} placeholder="Optional: extra words to give it, e.g. --help" style={{ maxWidth: 360 }} />}
+        <button className="primary" disabled={disabled} onClick={() => onStart({ command: cmd.key, args: args.trim() && !cmd.server ? args.trim().match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, '')) : [],
           // A web app opens inside this page, like on the Overview, and keeps running for the same time.
           ...(cmd.server ? { preview: true, timeout_seconds: EXPLORE_SECONDS } : {}) })}>
           <Icon name="play" size={13} />{commands.length > 1 ? 'Start' : name(cmd)}</button>
