@@ -116,9 +116,9 @@ current code; the backend's services stay as they are.
 
 ## Hosting on Render (added 2026-12-22, at the user's request)
 
-The user chose to put the app online on Render, overriding the original "local only" rule. It started on the
-free plan; since 2026-12-24 `render.yaml` describes one **Starter** web service (0.5 CPU, 512 MB, $7/month) without a disk,
-built from the `Dockerfile`.
+The user chose to put the app online on Render's free plan, overriding the original "local only"
+rule. `render.yaml` describes one free web service built from the `Dockerfile`. The final version is
+planned for the user's own VPS.
 
 **Steps (done once, by the account owner):**
 1. Sign in at https://dashboard.render.com with GitHub and allow access to the private repository
@@ -132,13 +132,12 @@ built from the `Dockerfile`.
 **What is different online:**
 - `ENVIRONMENT=production`, demo sign-in off: visitors create an account (sign-up is open).
 - No Docker inside Render, so project code runs with the restricted runner (each run asks first).
-- Starter plan: no sleeping, but no disk (the user chose not to pay for one), so accounts, projects and
-  connected GitHub accounts are lost on every restart and deploy; 512 MB of memory, so one job and one running
-  app at a time, and no Next.js builds (those need the Standard plan, 2 GB).
+- Free-plan limits: sleeps after 15 minutes idle (about a minute to wake); the disk is temporary,
+  so accounts and projects are lost on restart or redeploy; 512 MB of memory, so one job at a time.
 - Anyone who signs up uses the owner's Gemini/Groq free quota (the per-user daily limits in
   `MAX_GENERATIONS_PER_DAY` and `MAX_MODIFICATIONS_PER_DAY` still apply).
 
-**Keeping accounts and projects after a restart (needs a paid plan and a disk, about $0.25 per GB a month):**
+**Keeping accounts and projects after a restart (needs a paid plan):**
 Render's free plan has no persistent disk: everything the app stores in `/data` (database, projects,
 saved AI pauses) is lost on every restart and deploy. The app now says so in its log at start-up
 (`DATA WILL BE LOST ON RESTART: ...`) and in `/api/health` (`storage.persistent`).

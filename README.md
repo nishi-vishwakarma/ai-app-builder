@@ -426,8 +426,7 @@ so http://localhost:8000 serves the app, the API and the API docs together. The 
 (`docker compose up --build`, published on 127.0.0.1 only) is described in
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-`render.yaml` is included for Render: the Starter plan ($7, 512 MB), no disk, so accounts and projects are lost on
-every restart and deploy (add a disk to keep them). Building big Next.js apps needs the Standard plan (2 GB).
+`render.yaml` is included for Render.
 
 ---
 

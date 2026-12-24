@@ -1,18 +1,20 @@
-# Render blueprint: one web service (Starter plan, no disk) built from the Dockerfile.
+# Render blueprint: one free web service built from the Dockerfile.
 # In Render: New -> Blueprint -> pick this repository. You are asked for the two API keys
 # (sync: false = typed into Render's dashboard, never stored in the repository).
 #
-# Starter plan (0.5 CPU, 512 MB of memory), no disk: the service does not sleep, but /data is temporary, so accounts
-# and projects are lost on every restart and deploy. To keep them, add the disk block below (about $0.25 per GB a month).
+# Free-plan limits: the service sleeps after 15 minutes without visitors (about a minute to wake),
+# and its disk is temporary, so accounts and projects are lost when it restarts or redeploys.
 services:
   - type: web
     name: ai-app-builder
     runtime: docker
-    plan: starter          # $7/month; "standard" (2 GB, $25) is needed to build big Next.js apps
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
-    # To keep data across restarts (the mount path must stay /data; a disk can grow later, never shrink):
+    # To keep accounts and projects after restarts and deploys (Render bills this): use a paid plan
+    # (free services cannot have a disk), e.g. plan: standard (2 GB, also enough to build Next.js apps),
+    # and uncomment this disk. The mount path must stay /data: the app keeps everything there.
     # disk:
     #   name: data
     #   mountPath: /data
@@ -50,7 +52,7 @@ services:
         value: "false"
       - key: EXECUTION_BACKEND        # no Docker inside Render: the restricted runner is used
         value: host
-      - key: EXECUTION_MAX_CONCURRENT # 512 MB of memory: setup and tests, one at a time
+      - key: EXECUTION_MAX_CONCURRENT # 512 MB of memory on the free plan: setup and tests, one at a time
         value: "1"
       - key: EXECUTION_MAX_RUNNING_APPS # started web apps, one at a time (separate from setup and tests)
         value: "1"
