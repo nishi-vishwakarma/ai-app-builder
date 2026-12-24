@@ -379,7 +379,27 @@ describe('third retest', () => {
     expect(await screen.findByText(/is running. Stop it to start this one./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Stop BillEasy and start this one' })).toBeInTheDocument()
     const sent = calls.find((c) => c.path === '/api/projects/4/install').body
-    expect(sent.then_run).toEqual({ command: 'web', args: [] }) // the server checks the app slot before the setup
+    // the server checks the app slot before the setup; a web app opens inside the page, like on the Overview
+    expect(sent.then_run).toEqual({ command: 'web', args: [], preview: true, timeout_seconds: 1800 })
+  })
+  it('"Test it" shows a started web app inside the page, not a link to the server\'s own address', async () => {
+    const env = { backend: { selected: 'host' }, components: [{ path: '', stack: 'node', installed: null, install_required_for: [],
+      commands: [{ key: 'npm:start', kind: 'run', label: 'npm run start', server: true, accepts_args: true }] }] }
+    let started = false
+    const calls = fakeApi({
+      'GET /api/projects/4/environment': env,
+      'GET /api/projects/4/status': () => (started ? { active: { kind: 'run', status: 'running' }, listening: true,
+        url: 'http://127.0.0.1:8100', preview_url: '/preview/tok/' } : {}),
+      'POST /api/projects/4/run': () => { started = true; return { execution: { id: 9 }, job_id: 'j1' } },
+      'GET /api/jobs/j1': { id: 'j1', status: 'running', progress: 0, events: [] },
+    })
+    wrap(<TestTab projectId={4} />)
+    await userEvent.click(await screen.findByRole('button', { name: /Start the app/ }))
+    const frame = await screen.findByTitle('Your app', {}, { timeout: 4000 })
+    expect(frame.getAttribute('src')).toBe('/preview/tok/')
+    expect(screen.queryByRole('link', { name: /open it/ })).toBeNull()
+    const sent = calls.find((c) => c.path === '/api/projects/4/run').body
+    expect(sent).toMatchObject({ command: 'npm:start', preview: true, timeout_seconds: 1800 })
   })
   it('explains quality warnings in plain words', () => {
     expect(plainIssue({ message: "'requests' is only available as an indirect dependency; declare it explicitly" }))

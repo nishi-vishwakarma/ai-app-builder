@@ -7,7 +7,7 @@ import { clock, useElapsed } from './fx.jsx'
 import { AppBlocker, blockerFrom, stopOther } from './AppBlocker.jsx'
 
 // How long a web app started from here keeps running (the server stops it after this).
-const EXPLORE_SECONDS = 30 * 60
+export const EXPLORE_SECONDS = 30 * 60
 // The opened app runs as a separate, unknown site: it can't see this app's sign-in.
 const SANDBOX = 'allow-scripts allow-forms allow-popups allow-modals allow-downloads'
 
@@ -284,7 +284,7 @@ function AskToFixRunning({ projectId, jobId }) {
 }
 
 // The app, in a frame that keeps it apart from this app.
-function AppFrame({ url }) {
+export function AppFrame({ url }) {
   const ref = useRef(null)
   return (
     <div className="app-frame">

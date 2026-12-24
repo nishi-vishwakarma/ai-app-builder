@@ -6,6 +6,7 @@ import { Donut } from './fx.jsx'
 import { Icon } from './icons.jsx'
 import { Burst } from './motion.jsx'
 import { AppBlocker, blockerFrom, stopOther } from './AppBlocker.jsx'
+import { AppFrame, EXPLORE_SECONDS } from './Explore.jsx'
 
 const pretty = (name) => String(name || '').split('::').pop().replace(/^test_/, '').replace(/_/g, ' ')
 
@@ -43,7 +44,7 @@ export function TestTab({ projectId }) {
       if (needsInstall(kind)) {
         // Like the Overview, ask the server to start the app after the setup: it then checks straight away (not
         // after minutes of setup) that the app is allowed to start.
-        const thenRun = kind === 'run' ? { then_run: { command: body.command, args: body.args || [] } } : {}
+        const thenRun = kind === 'run' ? { then_run: { command: body.command, args: body.args || [], preview: Boolean(body.preview), timeout_seconds: body.timeout_seconds } } : {}
         const out = await api(`/api/projects/${projectId}/install`, { method: 'POST', body: { ...target, approve: true, ...thenRun } })
         setFlow({ job: out.job_id, kind: 'install', exec: out.execution.id, next: { kind, body } })
         return
@@ -137,15 +138,17 @@ function TryIt({ projectId, commands, disabled, onStart, flow, onDone, blocker }
           </select>
         )}
         {cmd.accepts_args && <input type="text" value={args} onChange={(e) => setArgs(e.target.value)} placeholder="Options, e.g. add &quot;Buy milk&quot;" style={{ maxWidth: 360 }} />}
-        <button className="primary" disabled={disabled} onClick={() => onStart({ command: cmd.key, args: args.trim() ? args.trim().match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, '')) : [] })}>
+        <button className="primary" disabled={disabled} onClick={() => onStart({ command: cmd.key, args: args.trim() ? args.trim().match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, '')) : [],
+          // A web app opens inside this page, like on the Overview, and keeps running for the same time.
+          ...(cmd.server ? { preview: true, timeout_seconds: EXPLORE_SECONDS } : {}) })}>
           <Icon name="play" size={13} />{commands.length > 1 ? 'Start' : name(cmd)}</button>
       </div>
       {blocker}
-      {flow && !flow.done && cmd.server && status?.url && (
-        <Note kind={status.listening ? 'ok' : 'info'}>{status.listening
-          ? <>Your app is running: <a href={status.url} target="_blank" rel="noreferrer">open it <Icon name="external" size={12} /></a></> : 'Starting the app…'}{' '}
+      {flow && !flow.done && cmd.server && status?.active?.kind === 'run' && (
+        <Note kind={status.listening ? 'ok' : 'info'}>{status.listening ? 'Your app is running, shown below.' : 'Starting the app…'}{' '}
           <button className="ghost small" onClick={() => api(`/api/projects/${projectId}/executions/${flow.exec}/stop`, { method: 'POST' })}>Stop it</button></Note>
       )}
+      {flow && !flow.done && cmd.server && status?.listening && status.preview_url && <AppFrame url={status.preview_url} />}
       {flow && !flow.done && <Progress key={flow.job} jobId={flow.job} kind="run" title="Running the app" onDone={onDone} />}
       {flow?.done && <RunOutput projectId={projectId} executionId={flow.exec} />}
     </div>
