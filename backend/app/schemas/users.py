@@ -60,9 +60,9 @@ class ProviderUsage(BaseModel):
 
 
 class LimitStatus(BaseModel):
-    limit: int
+    limit: int | None  # None: no limit
     used: int
-    remaining: int
+    remaining: int | None
 
 
 class UsageOut(BaseModel):

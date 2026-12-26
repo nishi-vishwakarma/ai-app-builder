@@ -233,3 +233,51 @@ async def test_health_checks(settings, fake_ai):
     fake_ai.models_outcome["groq"] = error_response(401, "Invalid API Key")
     health = await make(GroqProvider, settings, fake_ai).check_health()
     assert health.reachable and health.error_kind == ErrorKind.AUTH
+
+
+# ---- Ollama thinking models (e.g. Qwen3) ------------------------------------------------------
+
+
+def _ollama_with(settings, capabilities):
+    """An Ollama fake: records each chat request; answers /api/show with the given capabilities."""
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": capabilities})
+        body = json.loads(request.content)
+        sent.append(body)
+        return httpx.Response(200, json={"message": {"content": "{}" if body.get("format") else "<p>hi</p>"},
+                                         "done": True, "done_reason": "stop"})
+
+    return OllamaProvider(settings, transport=httpx.MockTransport(handler)), sent
+
+
+async def test_ollama_thinking_model_answers_json_without_thinking(settings):
+    provider, sent = _ollama_with(settings, ["completion", "thinking"])
+    await provider.complete(REQ.model_copy(update={"json_mode": True}), "qwen3:4b")
+    assert sent[0]["think"] is False and sent[0]["format"] == "json"
+    assert sent[0]["options"]["num_predict"] == 64
+
+
+async def test_ollama_thinking_model_gets_room_to_think_for_plain_answers(settings):
+    provider, sent = _ollama_with(settings, ["completion", "thinking"])
+    result = await provider.complete(REQ, "qwen3:4b")
+    assert result.text == "<p>hi</p>"
+    assert "think" not in sent[0]  # off would put its reasoning into the code
+    assert sent[0]["options"]["num_predict"] == 64 + 2048
+
+
+async def test_ollama_other_models_are_asked_as_before(settings):
+    provider, sent = _ollama_with(settings, ["completion"])
+    await provider.complete(REQ.model_copy(update={"json_mode": True}), "llama3.2:3b")
+    await provider.complete(REQ, "llama3.2:3b")
+    assert all("think" not in s for s in sent)
+    assert [s["options"]["num_predict"] for s in sent] == [64, 64]
+
+
+def test_ai_on_this_computer_gets_a_longer_time_limit(settings):
+    local = OllamaProvider(settings).client().timeout
+    online = GroqProvider(settings).client().timeout
+    assert local.read == settings.ai_local_request_timeout_seconds == 900
+    assert online.read == settings.ai_request_timeout_seconds == 90

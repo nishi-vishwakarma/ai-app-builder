@@ -96,13 +96,13 @@ class GenerationService:
         prompt = normalize_prompt(body.prompt, self.settings)
         self._check_provider(body.provider)
         projects = counted_projects(session, user.id)
-        if projects >= self.settings.max_projects_per_user:
+        if self.settings.max_projects_per_user and projects >= self.settings.max_projects_per_user:
             raise UsageLimitExceededError(
                 f"Project limit reached ({self.settings.max_projects_per_user}); delete a project first",
                 details={"limit": self.settings.max_projects_per_user},
             )
         today = self.generations_today(session, user.id)
-        if today >= self.settings.max_generations_per_day:
+        if self.settings.max_generations_per_day and today >= self.settings.max_generations_per_day:
             raise UsageLimitExceededError(
                 f"Daily generation limit reached ({self.settings.max_generations_per_day}); try again tomorrow (UTC)",
                 details={"limit": self.settings.max_generations_per_day},

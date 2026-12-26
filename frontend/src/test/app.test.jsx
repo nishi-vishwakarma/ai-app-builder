@@ -17,6 +17,7 @@ import { SendToGitHub, changeName } from '../components/SendToGitHub.jsx'
 import { GitHubAccount, GitHubReturnNotice } from '../components/GitHubConnect.jsx'
 import Login from '../pages/Login.jsx'
 import { fakeApi } from './fakeApi.js'
+import { chatBody, THINKING_ROOM } from '../localBridge.js'
 
 const wrap = (ui, path = '/') => render(
   <ToastProvider><MemoryRouter initialEntries={[path]}>
@@ -109,6 +110,14 @@ describe('build', () => {
     expect(await screen.findByText(/used today's 5 builds/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Build my app →' })).toBeDisabled()
     expect(screen.getByLabelText('Describe your app').value).toMatch(/to-do list/)
+  })
+  it('has no daily count when builds are unlimited', async () => {
+    fakeApi({ 'GET /api/users/usage': { limits: { generations_today: { limit: null, used: 7, remaining: null }, projects: { limit: 5, used: 1, remaining: 4 } } } })
+    wrap(<BuildBox big />)
+    await userEvent.click(screen.getByRole('button', { name: 'To-do list' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/builds left today|used today's/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build my app →' })).toBeEnabled()
   })
 })
 
@@ -492,5 +501,24 @@ describe('connect github', () => {
   it('says in plain words when GitHub was not connected', async () => {
     wrap(<GitHubReturnNotice />, '/settings/github?github=error&message=GitHub%20was%20not%20connected%20(access%20was%20not%20allowed).')
     expect(await screen.findByText(/GitHub was not connected \(access was not allowed\)/)).toBeInTheDocument()
+  })
+})
+
+describe('AI on your computer', () => {
+  const job = { messages: [{ role: 'user', content: 'hi' }], max_tokens: 500, temperature: 0.2 }
+  it('asks a thinking model (e.g. Qwen3) for JSON without reasoning, so the answer is not empty', () => {
+    const body = chatBody({ ...job, json: true }, 'qwen3:4b', true)
+    expect(body.reasoning_effort).toBe('none')
+    expect(body.response_format).toEqual({ type: 'json_object' })
+    expect(body.max_tokens).toBe(500)
+  })
+  it('gives a thinking model room to reason before writing code', () => {
+    const body = chatBody(job, 'qwen3:4b', true)
+    expect(body.reasoning_effort).toBeUndefined()
+    expect(body.max_tokens).toBe(500 + THINKING_ROOM)
+  })
+  it('asks other models as before', () => {
+    expect(chatBody({ ...job, json: true }, 'llama3.2', false)).toEqual({ model: 'llama3.2', messages: job.messages,
+      max_tokens: 500, temperature: 0.2, stream: false, response_format: { type: 'json_object' } })
   })
 })

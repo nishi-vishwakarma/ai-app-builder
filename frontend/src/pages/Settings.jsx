@@ -289,7 +289,7 @@ function Usage() {
           return (
             <div key={key} className="card stat">
               <span className="muted small">{label} {when}</span>
-              <strong>{l.used} <span className="muted">of {l.limit}</span></strong>
+              <strong>{l.used} <span className="muted">{l.limit ? `of ${l.limit}` : '(no limit)'}</span></strong>
               <div className={`bar thin ${pct >= 100 ? 'full' : ''}`}><div style={{ width: `${pct}%` }} /></div>
             </div>
           )

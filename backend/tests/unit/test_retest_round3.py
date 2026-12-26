@@ -16,6 +16,7 @@ from app.schemas.modification import ModificationPlan, PlannedChange
 from app.services.llm.base_provider import BaseProvider, ChatMessage, CompletionRequest, hide_account_ids
 from app.services.llm.provider_manager import end_job_deadline, job_time_left, start_job_deadline
 from app.services.llm.provider_manager import StructuredResult
+from app.services.jobs.runner import JobCancelled
 from app.services.llm.usage_tracker import UsageTracker, plain_reason
 from app.services.modification.change_planner import (
     PlanTooBig,
@@ -106,6 +107,30 @@ def test_time_in_the_queue_is_not_counted(env: Env) -> None:
     _, job = env.propose()
     assert job["status"] == "succeeded", job
     assert 235 < seen[0] <= 240  # the clock starts when the job itself starts
+
+
+def test_a_change_with_only_local_ai_gets_the_longer_limit(env: Env) -> None:
+    env.app.state.settings.ai_job_deadline_seconds = 240
+    env.app.state.settings.ai_local_job_deadline_seconds = 1800
+    service = env.app.state.modification
+    seen = []
+    real = service._run
+
+    async def spy(modification_id, job):  # noqa: ANN001, ANN202
+        seen.append((service._local_only(modification_id), job_time_left()))
+        raise JobCancelled()  # only the limit matters here
+
+    service._run = spy
+    env.modify(local_only=True)
+    env.modify()
+    service._run = real
+    for _ in range(100):
+        if len(seen) == 2:
+            break
+        time.sleep(0.05)
+    local, online = sorted(seen, key=lambda s: -s[1])
+    assert local[0] is True and 1795 < local[1] <= 1800  # a laptop needs minutes per answer
+    assert online[0] is False and 235 < online[1] <= 240
 
 
 # ------------------------------------------------------------------ 2. real errors, and skipping failing services

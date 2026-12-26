@@ -190,9 +190,9 @@ class BaseProvider(ABC):
     # -- HTTP plumbing -------------------------------------------------------------
     def client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            timeout = httpx.Timeout(
-                self.settings.ai_request_timeout_seconds, connect=self.settings.ai_connect_timeout_seconds
-            )
+            limit = (self.settings.ai_local_request_timeout_seconds if self.is_local
+                     else self.settings.ai_request_timeout_seconds)
+            timeout = httpx.Timeout(limit, connect=self.settings.ai_connect_timeout_seconds)
             self._client = httpx.AsyncClient(
                 base_url=self.base_url, timeout=timeout, transport=self._transport, headers=self._headers()
             )

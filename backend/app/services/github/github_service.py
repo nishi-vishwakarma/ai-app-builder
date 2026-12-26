@@ -103,7 +103,8 @@ class GitHubService:
             raise ConflictError("The import is still running")
         if self.store.active_job_for_project(project.id):
             raise ConflictError("A job is already running for this project")
-        if counted_projects(session, user.id, exclude_id=project.id) >= self.settings.max_projects_per_user:
+        if (self.settings.max_projects_per_user
+                and counted_projects(session, user.id, exclude_id=project.id) >= self.settings.max_projects_per_user):
             raise UsageLimitExceededError(
                 f"Project limit reached ({self.settings.max_projects_per_user}); delete a project first")
         token = None
@@ -135,7 +136,7 @@ class GitHubService:
             raise BadRequestError("save_token was set but no token was provided")
 
         projects = counted_projects(session, user.id)
-        if projects >= self.settings.max_projects_per_user:
+        if self.settings.max_projects_per_user and projects >= self.settings.max_projects_per_user:
             raise UsageLimitExceededError(
                 f"Project limit reached ({self.settings.max_projects_per_user}); delete a project first")
         name = body.name.strip() if body.name else self._default_name(session, user.id, ref)

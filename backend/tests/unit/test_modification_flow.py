@@ -462,6 +462,13 @@ def test_limits_isolation_and_busy_projects(env: Env) -> None:
     assert r.status_code == 429
     usage = env.client.get("/api/users/usage", headers=env.headers).json()
     assert usage["limits"]["modifications_today"]["used"] == 1
+    env.app.state.settings.max_modifications_per_day = 0  # 0: no daily limit
+    usage = env.client.get("/api/users/usage", headers=env.headers).json()
+    assert usage["limits"]["modifications_today"] == {"limit": None, "used": 1, "remaining": None}
+    r = env.client.post(f"/api/projects/{env.pid}/modify", json={"prompt": "Add pagination to items"},
+                        headers=env.headers)
+    assert r.status_code == 202, r.text
+    env.wait(r.json()["job_id"])
     with env.app.state.db.session() as session:
         session.get(Project, env.pid).status = "generating"
     env.app.state.settings.max_modifications_per_day = 15

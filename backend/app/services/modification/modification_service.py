@@ -155,7 +155,7 @@ class ModificationService:
             raise ConflictError("The project folder does not exist on disk")
         self._ensure_idle(session, project.id)
         today = self.modifications_today(session, user.id)
-        if today >= self.settings.max_modifications_per_day:
+        if self.settings.max_modifications_per_day and today >= self.settings.max_modifications_per_day:
             raise UsageLimitExceededError(
                 f"Daily modification limit reached ({self.settings.max_modifications_per_day}); try again tomorrow (UTC)",
                 details={"limit": self.settings.max_modifications_per_day})
@@ -233,13 +233,25 @@ class ModificationService:
                                     model=opts.get("model"), local_only=bool(opts.get("local_only")),
                                     project_id=project.id, project_local_only=project.local_only)
 
+    def _local_only(self, modification_id: int) -> bool:
+        try:
+            with self.db.session() as session:
+                mod = session.get(Modification, modification_id)
+                project = session.get(Project, mod.project_id) if mod else None
+            return bool(mod and project and self._ai_context(mod, project).local_only)
+        except Exception:  # noqa: BLE001 - only picks the time limit; the request itself reports real problems
+            return False
+
     def _fail(self, modification_id: int, message: str) -> None:
         self._update(modification_id, approval_status="failed", error=message)
         raise JobFailed(message, result={"modification_id": modification_id, "status": "failed"})
 
     async def run(self, modification_id: int, job: JobContext) -> dict[str, Any]:
         # One time limit for the whole request (every AI call), counted from now: time in the queue is not counted.
-        deadline = start_job_deadline(self.settings.ai_job_deadline_seconds)
+        # AI on this computer is much slower, so a request that only uses it gets a longer limit.
+        limit = (self.settings.ai_local_job_deadline_seconds if self._local_only(modification_id)
+                 else self.settings.ai_job_deadline_seconds)
+        deadline = start_job_deadline(limit)
         try:
             return await self._run(modification_id, job)
         except (asyncio.CancelledError, JobCancelled):

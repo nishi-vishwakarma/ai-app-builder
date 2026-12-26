@@ -25,8 +25,8 @@ export function BuildBox({ big = false }) {
   const ready = length >= 15
   const builds = limits?.generations_today
   const projects = limits?.projects
-  const blocked = builds && builds.remaining <= 0 ? `You've used today's ${builds.limit} builds. You can build again after ${nextReset()}.`
-    : projects && projects.remaining <= 0 ? `You have ${projects.limit} projects, the most allowed. Delete one to build a new app.` : null
+  const blocked = builds?.limit && builds.remaining <= 0 ? `You've used today's ${builds.limit} builds. You can build again after ${nextReset()}.`
+    : projects?.limit && projects.remaining <= 0 ? `You have ${projects.limit} projects, the most allowed. Delete one to build a new app.` : null
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true); setError(null)
@@ -74,7 +74,7 @@ export function BuildBox({ big = false }) {
         <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>
           <Icon name="chevron" size={14} className={`chev ${more ? 'open' : ''}`} />{more ? 'Fewer options' : 'More options'}</button>
         <div className="row">
-          {builds && !blocked && <span className="muted small">{builds.remaining} of {builds.limit} builds left today</span>}
+          {builds?.limit && !blocked && <span className="muted small">{builds.remaining} of {builds.limit} builds left today</span>}
           <span className="muted small hide-mobile"><kbd>Ctrl</kbd><kbd>↵</kbd></span>
           <button className="accent big" disabled={busy || !ready || Boolean(blocked)} title={blocked || (!ready ? 'Write at least 15 characters' : undefined)}>{busy ? <><span className="spinner dark" /> Starting…</> : 'Build my app →'}</button>
         </div>

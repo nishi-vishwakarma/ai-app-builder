@@ -354,6 +354,10 @@ def test_usage_limits(tmp_path: Path, fake_ai: FakeAI, script: Script) -> None:
         wait_for_job(client, headers, first["job_id"])
         response = client.post("/api/projects/generate", json={"prompt": PROMPT, "name": "Two"}, headers=headers)
         assert response.status_code == 429 and response.json()["error"]["code"] == "usage_limit_exceeded"
+        settings.max_generations_per_day = 0  # 0: no daily limit
+        response = client.post("/api/projects/generate", json={"prompt": PROMPT, "name": "Two"}, headers=headers)
+        assert response.status_code == 202, response.text
+        wait_for_job(client, headers, response.json()["job_id"])
 
     settings = make_settings(tmp_path / "b", max_generations_per_day=10, max_projects_per_user=1)
     with TestClient(create_app(settings, ai_transport=fake_ai.transport())) as client:
@@ -361,6 +365,10 @@ def test_usage_limits(tmp_path: Path, fake_ai: FakeAI, script: Script) -> None:
         wait_for_job(client, headers, start(client, headers, name="One")["job_id"])
         response = client.post("/api/projects/generate", json={"prompt": PROMPT, "name": "Two"}, headers=headers)
         assert response.status_code == 429
+        settings.max_projects_per_user = 0  # 0: no limit
+        response = client.post("/api/projects/generate", json={"prompt": PROMPT, "name": "Two"}, headers=headers)
+        assert response.status_code == 202, response.text
+        wait_for_job(client, headers, response.json()["job_id"])
 
 
 def test_duplicate_name_conflicts(client: TestClient, auth_headers: dict, script: Script) -> None:

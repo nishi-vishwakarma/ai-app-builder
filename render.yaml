@@ -56,3 +56,9 @@ services:
         value: "1"
       - key: MAX_CONCURRENT_GENERATION_JOBS
         value: "1"
+      - key: MAX_GENERATIONS_PER_DAY  # 0 = no daily limit on new builds (the owner's choice)
+        value: "0"
+      - key: MAX_MODIFICATIONS_PER_DAY  # 0 = no daily limit on change requests; the paid AI keeps its own daily cap
+        value: "0"
+      - key: MAX_PROJECTS_PER_USER  # 0 = no limit on projects per person
+        value: "0"

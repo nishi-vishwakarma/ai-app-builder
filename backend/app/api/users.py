@@ -237,6 +237,8 @@ def usage(user: CurrentUser, session: SessionDep, settings: SettingsDep, request
     ) or 0
 
     def limit(max_value: int, used: int) -> LimitStatus:
+        if max_value <= 0:  # 0 in the settings: no limit
+            return LimitStatus(limit=None, used=used, remaining=None)
         return LimitStatus(limit=max_value, used=used, remaining=max(0, max_value - used))
 
     return UsageOut(

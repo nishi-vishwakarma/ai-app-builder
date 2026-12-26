@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     ai_provider_priority: CsvList = Field(default_factory=lambda: list(KNOWN_PROVIDERS))
     ai_allow_fallback: bool = True
     ai_request_timeout_seconds: float = 90.0
+    # AI on this computer (Ollama, LocalAI) runs on the laptop's own processor: one answer can take minutes.
+    ai_local_request_timeout_seconds: float = Field(default=900.0, ge=10)
     ai_connect_timeout_seconds: float = 10.0
     ai_health_timeout_seconds: float = 8.0
     ai_max_retries: int = Field(default=2, ge=0, le=5)  # retries per provider, after the first try
@@ -106,6 +108,7 @@ class Settings(BaseSettings):
     ai_request_deadline_seconds: float = Field(default=240.0, ge=0)
     # A whole change request (every AI call it makes), counted from when it leaves the queue. 0: no limit.
     ai_job_deadline_seconds: float = Field(default=240.0, ge=0)
+    ai_local_job_deadline_seconds: float = Field(default=1800.0, ge=0)  # the same, when only local AI is used
     ai_model_cache_ttl_seconds: int = 600
     # Model families tried first on any service that offers them free (glob patterns, case-insensitive).
     ai_preferred_model_patterns: CsvList = Field(default_factory=lambda: ["*llama-4*", "*llama4*"])
@@ -184,9 +187,9 @@ class Settings(BaseSettings):
     openrouter_default_model: str = ""
 
     # ---- usage limits (enforced from later phases; configurable now) ----------
-    max_projects_per_user: int = 5
-    max_generations_per_day: int = 2
-    max_modifications_per_day: int = 15
+    max_projects_per_user: int = Field(default=5, ge=0)  # 0 = no limit
+    max_generations_per_day: int = Field(default=2, ge=0)  # 0 = no daily limit
+    max_modifications_per_day: int = Field(default=15, ge=0)  # 0 = no daily limit
     max_concurrent_generation_jobs: int = 2
     max_correction_attempts: int = Field(default=3, ge=0, le=10)
 

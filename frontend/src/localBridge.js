@@ -49,12 +49,39 @@ export function choose({ url, model }) {
   if (model !== undefined) { localStorage.setItem(MODEL_KEY, model); set({ model }) }
 }
 
+// Room for a thinking model's reasoning on top of the answer (the reasoning counts toward max_tokens).
+export const THINKING_ROOM = 2048
+const thinkingModels = new Map() // model -> does it reason before answering (e.g. Qwen3)?
+
+// Ollama says what a model can do; other AI apps don't, so they count as "no".
+async function thinks(model) {
+  if (!thinkingModels.has(model)) {
+    let yes = false
+    try {
+      const r = await fetch(`${state.url}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) })
+      if (r.ok) yes = ((await r.json()).capabilities || []).includes('thinking')
+    } catch { /* not Ollama */ }
+    thinkingModels.set(model, yes)
+  }
+  return thinkingModels.get(model)
+}
+
+// The request for the AI on this computer. A thinking model would spend a JSON answer's whole limit reasoning and
+// return nothing, so it answers JSON without reasoning; for code it keeps reasoning (returned apart from the
+// answer, and not used), because without it such models write their reasoning into the code; it gets room for it.
+export function chatBody(job, model, thinking = false) {
+  const body = { model, messages: job.messages, max_tokens: job.max_tokens, temperature: job.temperature, stream: false }
+  if (job.json) body.response_format = { type: 'json_object' }
+  if (thinking && job.json) body.reasoning_effort = 'none'
+  else if (thinking && job.max_tokens) body.max_tokens = job.max_tokens + THINKING_ROOM
+  return body
+}
+
 async function runOne(job) {
   const answer = {}
   try {
     if (!state.model) throw new Error('no model is chosen on this computer (Settings → AI assistant)')
-    const body = { model: state.model, messages: job.messages, max_tokens: job.max_tokens, temperature: job.temperature, stream: false }
-    if (job.json) body.response_format = { type: 'json_object' }
+    const body = chatBody(job, state.model, await thinks(state.model))
     const r = await fetch(`${state.url}/v1/chat/completions`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
