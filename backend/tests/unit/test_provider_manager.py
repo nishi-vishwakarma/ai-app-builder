@@ -298,3 +298,17 @@ def test_model_ranking_heuristic():
     assert sorted(ids, key=lambda m: rank_key("gemini", m))[0] == "gemini-2.5-flash"
     groq = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "compound-beta"]
     assert sorted(groq, key=lambda m: rank_key("groq", m))[0] == "llama-3.3-70b-versatile"
+
+
+async def test_ai_on_this_computer_is_never_set_aside_and_failures_say_so(manager, fake_ai, settings):
+    from app.core.plain_errors import AI_LOCAL, ai_problem
+    fake_ai.queue("ollama", *[error_response(500, "model crashed")] * 30)
+    local = AIContext(local_only=True)
+    for _ in range(3):  # more failures than would set an online service aside
+        with pytest.raises(AIUnavailableError) as info:
+            await manager.complete(REQ, local)
+    assert info.value.details.get("local") is True
+    assert ai_problem(info.value) == AI_LOCAL  # not "the AI services are busy"
+    assert not any(k.startswith("ollama") for k in manager._cooldown_until)
+    fake_ai.queues["ollama"].clear()  # fixed on the person's side: the next try goes straight to it
+    assert (await manager.complete(REQ, local)).provider == "ollama"

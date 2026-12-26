@@ -10,6 +10,8 @@ from typing import Any
 SOMETHING_WENT_WRONG = "Something went wrong on our side. Please try again in a minute."
 AI_BUSY = "The AI services are busy or out of free requests right now. Please try again in a few minutes."
 AI_UNREADABLE = "The AI answered in a form the app could not read. Trying again usually works."
+AI_LOCAL = ("The AI on your computer didn't answer. Keep this app open in a tab you can see, check that Ollama (or "
+            "LM Studio) is running, then press Try again.")
 
 
 GIT_PROBLEMS = {
@@ -38,4 +40,6 @@ def ai_problem(exc: Any) -> str:
         return getattr(exc, "message", "") or AI_BUSY  # already plain: "This took longer than the 4-minute limit..."
     if type(exc).__name__ == "AIResponseError":
         return AI_UNREADABLE
+    if details.get("local"):
+        return AI_LOCAL
     return AI_BUSY

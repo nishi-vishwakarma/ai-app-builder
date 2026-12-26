@@ -213,7 +213,16 @@ class ProviderManager:
             if key.startswith(prefix) and self._remaining(key) > 0
         }
 
+    def _is_local(self, name: str) -> bool:
+        provider = self.providers.get(name)
+        return bool(provider is not None and provider.is_local)
+
     def _set_cooldown(self, key: str, seconds: float, reason: str) -> None:
+        # AI on the person's own computer is never set aside: it is often the only AI they allow, so setting it
+        # aside would make "Try again" fail at once without asking it. Its problems (not running, slow, tab in the
+        # background) are fixed on their side, after which the next try should go straight to it.
+        if self._is_local(key.split("::", 1)[0]):
+            return
         until = self._clock() + max(1.0, seconds)
         if until > self._cooldown_until.get(key, 0.0):
             self._cooldown_until[key] = until
@@ -581,10 +590,12 @@ class ProviderManager:
             message = "No AI provider is currently usable"
         else:
             message = "All AI providers failed for this request"
+        local = bool(attempts) and all(self._is_local(a.provider) for a in attempts)
         return AIUnavailableError(
             message,
             details={
                 **({"reason": "time_limit"} if job_limit is not None else {}),
+                **({"local": True} if local else {}),  # only the AI on the person's computer was asked
                 "attempts": [a.as_dict() for a in attempts],
                 "skipped": [s.as_dict() for s in skipped],
                 "hint": "The AI services are busy or out of free requests right now. Try again in a few minutes; "
