@@ -302,6 +302,9 @@ page", "single file", "no server", "localStorage") gets a simple page whichever 
 the AI on your computer may take up to 30 minutes (`BROWSER_AI_TIMEOUT_SECONDS`, default 1800). On a laptop with
 8 GB of memory, `qwen2.5-coder:3b` was about 7 times faster than `qwen3:4b`, because it doesn't reason before
 answering; keep the laptop on its charger, as it is much slower on battery.
+When the AI on your computer changes a file of up to 250 lines, it writes the whole updated file instead of edit
+blocks: small models can't keep to the edit-block format (one wrote the same blocks over and over until it was cut
+off). You still see only the difference before anything is applied.
 
 ### Email confirmation and password reset (Brevo)
 

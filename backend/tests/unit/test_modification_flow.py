@@ -83,6 +83,15 @@ class Script:
             self.calls.append((kind, path, provider))
             answers = self.edits[path]
             return answers.pop(0) if len(answers) > 1 else answers[0]
+        if "return the WHOLE updated file" in text:  # the AI on the person's computer: a small file, rewritten whole
+            from app.services.modification.patch_generator import apply_edits, parse_edits
+
+            ask = body["messages"][-1]["content"]
+            path = re.findall(r"Change `([^`]+)`", ask)[0]
+            current = ask.split(f"===== {path} =====\n", 1)[1].split(f"\n===== end of {path} =====", 1)[0]
+            self.calls.append(("edit", path, provider))
+            answers = self.edits[path]
+            return apply_edits(current, parse_edits(answers.pop(0) if len(answers) > 1 else answers[0]))
         if "You write ONE new file" in text:
             path = re.findall(r"new file `([^`]+)`", text)[0]
             self.calls.append(("create", path, provider))
