@@ -277,8 +277,8 @@ override with `ALLOW_LOCAL_AI_SETTINGS`). A server on the internet can't reach y
 so on Render this option is shown as unavailable, with the reason.
 
 ```powershell
-# after installing Ollama; on 8 GB RAM prefer a small model
-ollama pull qwen2.5-coder:1.5b
+# after installing Ollama; on 8 GB RAM prefer a small coding model
+ollama pull qwen2.5-coder:3b
 ```
 
 Keys stay in `backend\.env`. They are never returned by the API, never sent to
@@ -293,6 +293,15 @@ sends the answer back. Requests go only to the user they belong to. The local AI
 set `OLLAMA_ORIGINS` to the site's address and restart it; for LM Studio, turn on "Enable CORS". The steps are in
 Settings → AI assistant. Keep the tab open while an app is built or changed. Safari doesn't allow this; Chrome,
 Edge and Firefox do (Chrome may ask to allow access to devices on your local network).
+
+**What the AI on your computer builds.** A small local model can't reliably write a server, a database and tests,
+so when only the AI on your computer builds, a new app is one simple page (index.html, style.css, app.js and a
+README) that keeps its data in the browser and opens in the preview straight away. A description that asks for a
+server, a database, sign-in or an API still gets the full web app. A description that asks for one page ("one
+page", "single file", "no server", "localStorage") gets a simple page whichever AI builds it. Each answer from
+the AI on your computer may take up to 30 minutes (`BROWSER_AI_TIMEOUT_SECONDS`, default 1800). On a laptop with
+8 GB of memory, `qwen2.5-coder:3b` was about 7 times faster than `qwen3:4b`, because it doesn't reason before
+answering; keep the laptop on its charger, as it is much slower on battery.
 
 ### Email confirmation and password reset (Brevo)
 

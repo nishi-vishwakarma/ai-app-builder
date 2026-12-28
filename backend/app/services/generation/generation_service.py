@@ -45,6 +45,7 @@ from app.models.usage import UsageRecord
 from app.models.user import User
 from app.schemas.generation import ArchitecturePlan, PlannedFile, RequirementAnalysis, ValidationReport
 from app.schemas.project import ClarificationAnswer, GenerateIn
+from app.services.generation.app_shape import WEB_APP, choose_shape
 from app.services.generation.architecture_generator import generate_architecture, requirements_brief
 from app.services.generation.code_generator import CodeGenerationError, generate_file
 from app.services.generation.file_planner import PlanningError, finalize_manifest, request_manifest
@@ -79,6 +80,15 @@ CODE_WRITING_PURPOSES = ("generation.code", "generation.correction")
 
 def _wrote_files(files: list[dict] | None) -> bool:
     return any(f.get("status") in ("generated", "corrected") for f in files or [])
+
+
+def _unfixed_message(problems: int, tries: int) -> str:
+    """Why a build stopped with problems left in its code, in plain words (shown after "The build didn't finish: ")."""
+    what = "1 problem" if problems == 1 else f"{problems} problems"
+    after = "after 1 try" if tries == 1 else f"after {tries} tries" if tries else "and had no tries left"
+    listed = "It is" if problems == 1 else "They are"
+    return (f"the AI couldn't fix {what} in the code {after}. {listed} listed under \"What the check found\". "
+            "Press Try again, or choose a stronger AI in Settings.")
 
 
 class GenerationService:
@@ -254,6 +264,19 @@ class GenerationService:
             )
             return dataclasses.replace(ctx, prefer_paid=purpose in CODE_WRITING_PURPOSES)
 
+    def _shape(self, generation_id: int, gen: Generation) -> str:
+        """The kind of app this build makes, chosen once and kept with the build so every step (and Try again)
+        agrees: a simple page when the description asks for one or only the AI on the person's computer builds.
+        A build that already has a design from before the choice existed stays a full web app."""
+        opts = dict(gen.options or {})
+        if opts.get("shape"):
+            return opts["shape"]
+        local = self._ai_context(gen, "generation.requirements").local_only
+        opts["shape"] = WEB_APP if gen.architecture is not None else choose_shape(gen.prompt, local_only=local)
+        self._update(generation_id, options=opts)
+        gen.options = opts  # this copy is used again later in the run
+        return opts["shape"]
+
     def recover_interrupted(self) -> int:
         """Called at startup: runs left active by a stopped server are marked failed (and resumable)."""
         with self.db.session() as session:
@@ -298,6 +321,7 @@ class GenerationService:
         gen = self._load(generation_id)
         root = Path(self._project_path(gen.project_id))
         warnings: list[str] = list(gen.warnings or [])
+        shape = self._shape(generation_id, gen)
 
         # ---- 1. requirements -----------------------------------------------------------------
         if gen.requirements is None:
@@ -305,13 +329,13 @@ class GenerationService:
             job.progress(3, "Analysing requirements")
             out = await extract_requirements(
                 self.ai, gen.prompt, self._ai_context(gen, "generation.requirements"),
-                max_output_tokens=s.generation_max_output_tokens,
+                max_output_tokens=s.generation_max_output_tokens, shape=shape,
             )
             if refused_as_vague(out.data):  # vague but harmless: pick a sensible app instead of refusing
                 job.log(f"The request was called vague ({out.data.rejection_reason}); choosing a sensible app instead")
                 out = await extract_requirements(
                     self.ai, gen.prompt + VAGUE_NOTE, self._ai_context(gen, "generation.requirements"),
-                    max_output_tokens=s.generation_max_output_tokens,
+                    max_output_tokens=s.generation_max_output_tokens, shape=shape,
                 )
             self._update(generation_id, requirements=out.data.model_dump())
             job.log(f"Requirements extracted by {out.result.provider}/{out.result.model}: "
@@ -353,7 +377,7 @@ class GenerationService:
             job.progress(12, "Designing the architecture")
             out = await generate_architecture(
                 self.ai, analysis, gen.clarifications, self._ai_context(gen, "generation.architecture"),
-                max_files=s.generation_max_files, max_output_tokens=s.generation_max_output_tokens,
+                max_files=s.generation_max_files, max_output_tokens=s.generation_max_output_tokens, shape=shape,
             )
             self._update(generation_id, architecture=out.data.model_dump())
             job.log(f"Architecture by {out.result.provider}/{out.result.model}: language={out.data.stack.language}, "
@@ -368,11 +392,16 @@ class GenerationService:
             job.progress(20, "Planning files")
             out = await request_manifest(
                 self.ai, analysis, gen.clarifications, architecture, self._ai_context(gen, "generation.file_plan"),
-                max_files=s.generation_max_files, max_output_tokens=s.generation_max_output_tokens,
+                max_files=s.generation_max_files, max_output_tokens=s.generation_max_output_tokens, shape=shape,
             )
-            ordered, plan_warnings = finalize_manifest(out.data, architecture, max_files=s.generation_max_files)
+            ordered, plan_warnings = finalize_manifest(out.data, architecture, max_files=s.generation_max_files,
+                                                       shape=shape)
             warnings += plan_warnings
-            manifest = {"entry_point": out.data.entry_point, "files": [f.model_dump() for f in ordered]}
+            entry = out.data.entry_point
+            if shape != WEB_APP and entry not in {f.path for f in ordered}:  # a page's server was left out
+                pages = [f.path for f in ordered if f.path.lower().endswith((".html", ".htm"))]
+                entry = next((p for p in pages if p.lower() == "index.html"), pages[0])
+            manifest = {"entry_point": entry, "files": [f.model_dump() for f in ordered]}
             files_state = [{"path": f.path, "status": "pending", "attempts": 0} for f in ordered]
             self._update(generation_id, manifest=manifest, files=files_state, warnings=warnings)
             job.log(f"File plan: {len(ordered)} file(s), entry point {out.data.entry_point}")
@@ -401,7 +430,7 @@ class GenerationService:
             out = await generate_file(
                 self.ai, self._ai_context(gen, "generation.code"), project_brief=brief, plan_listing=listing,
                 target=planned_file, generated=generated, max_output_tokens=s.generation_max_output_tokens,
-                context_chars=s.generation_context_chars,
+                context_chars=s.generation_context_chars, shape=shape,
             )
             _, size, digest = write_text_file(root, planned_file.path, out.content, max_bytes=s.generation_max_file_bytes)
             generated[planned_file.path] = out.content
@@ -426,7 +455,7 @@ class GenerationService:
             report = await self._validate(generation_id, job, root, gen.manifest)
 
         final = "succeeded" if not report.errors else "validation_failed"
-        error = None if final == "succeeded" else f"{len(report.errors)} validation error(s) remain after {attempts} correction round(s)"
+        error = None if final == "succeeded" else _unfixed_message(len(report.errors), attempts)
         self._update(generation_id, status=final, stage="done", error=error, completed_at=utcnow(), warnings=warnings)
         self._record_summary(generation_id, analysis, architecture, final, len(generated))
         job.progress(100, "Generation finished: " + ("validation passed" if final == "succeeded" else error))
@@ -483,6 +512,7 @@ class GenerationService:
                 target=target, generated=generated, max_output_tokens=self.settings.generation_max_output_tokens,
                 context_chars=self.settings.generation_context_chars,
                 current_content=current if current is not None else "(file does not exist yet)", problems=problems,
+                shape=self._shape(generation_id, gen),
             )
             if out.content == current:
                 continue

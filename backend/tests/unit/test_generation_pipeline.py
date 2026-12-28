@@ -220,6 +220,7 @@ def test_correction_rounds_are_bounded(client: TestClient, auth_headers: dict, s
     assert job["status"] == "succeeded"  # the job ran to completion...
     gen = client.get(f"/api/projects/{started['project']['id']}/generation", headers=auth_headers).json()
     assert gen["status"] == "validation_failed"  # ...but the project is NOT reported successful
+    assert "couldn't fix" in gen["error"] and "validation error" not in gen["error"]  # plain words
     assert gen["correction_attempts"] == 3
     assert script.calls["fix:main.py"] == 3
     assert gen["validation"]["status"] == "failed"

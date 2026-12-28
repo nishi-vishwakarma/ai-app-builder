@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from app.schemas.generation import RequirementAnalysis
+from app.services.generation.app_shape import SIMPLE_PAGE
 from app.services.llm.base_provider import ChatMessage, CompletionRequest
 from app.services.llm.provider_manager import AIContext, ProviderManager, StructuredResult
 
@@ -33,13 +34,25 @@ Rules:
   "depends on the client" or similar; the reader is the client.
 - Keep app_name short (2-4 words)."""
 
+WEB_APP_LINE = """- Every app is delivered as a web application (a backend plus pages in the browser), even when the description
+  says "command line", "script" or "API": turn typed commands into pages, forms and buttons, set category to
+  "web application", and include requirements for the user interface."""
+SIMPLE_PAGE_LINE = """- Every app is delivered as ONE simple web page that runs entirely in the browser, with no server and nothing to
+  install; its data is kept in the browser (localStorage). Turn typed commands into forms and buttons, set
+  category to "web application", include requirements for the user interface, and do not add accounts, sign-in,
+  email or sharing between devices (they need a server)."""
+
+
+def system_prompt(shape: str | None = None) -> str:
+    return SYSTEM.replace(WEB_APP_LINE, SIMPLE_PAGE_LINE) if shape == SIMPLE_PAGE else SYSTEM
+
 
 async def extract_requirements(
-    ai: ProviderManager, prompt: str, ctx: AIContext, *, max_output_tokens: int
+    ai: ProviderManager, prompt: str, ctx: AIContext, *, max_output_tokens: int, shape: str | None = None
 ) -> StructuredResult[RequirementAnalysis]:
     request = CompletionRequest(
         messages=[
-            ChatMessage(role="system", content=SYSTEM),
+            ChatMessage(role="system", content=system_prompt(shape)),
             ChatMessage(role="user", content=f"Application description:\n<<<\n{prompt}\n>>>"),
         ],
         temperature=0.2,

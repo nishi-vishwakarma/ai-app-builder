@@ -12,9 +12,9 @@ from __future__ import annotations
 import heapq
 from pathlib import PurePosixPath
 
-from app.schemas.generation import ArchitecturePlan, FileManifest, PlannedFile, RequirementAnalysis
+from app.schemas.generation import ArchitecturePlan, Dependencies, FileManifest, PlannedFile, RequirementAnalysis
 from app.services.generation.architecture_generator import architecture_brief, requirements_brief
-from app.services.generation.app_shape import WEB_APP_SHAPE
+from app.services.generation.app_shape import SIMPLE_PAGE, SIMPLE_PAGE_FILES, WEB_APP_SHAPE, shape_rules
 from app.services.llm.base_provider import ChatMessage, CompletionRequest
 from app.services.llm.provider_manager import AIContext, ProviderManager
 
@@ -27,7 +27,12 @@ Rules:
 - Do not include binary files (images, fonts), lock files, virtual environments, node_modules or build output.
 - depends_on lists the OTHER planned files this file imports or references. generation_order: lower first.
 - entry_point is the file that starts the application (main.py)."""
+BASE = SYSTEM
 SYSTEM += "\n\n" + WEB_APP_SHAPE
+
+
+def system_prompt(shape: str | None = None) -> str:
+    return BASE + "\n\n" + shape_rules(shape)
 
 
 class PlanningError(Exception):
@@ -43,10 +48,11 @@ async def request_manifest(
     *,
     max_files: int,
     max_output_tokens: int,
+    shape: str | None = None,
 ):
     request = CompletionRequest(
         messages=[
-            ChatMessage(role="system", content=SYSTEM),
+            ChatMessage(role="system", content=system_prompt(shape)),
             ChatMessage(
                 role="user",
                 content=requirements_brief(requirements, clarifications)
@@ -62,13 +68,16 @@ async def request_manifest(
 
 
 def finalize_manifest(
-    manifest: FileManifest, architecture: ArchitecturePlan, *, max_files: int
+    manifest: FileManifest, architecture: ArchitecturePlan, *, max_files: int, shape: str | None = None
 ) -> tuple[list[PlannedFile], list[str]]:
     """Deduplicate, add missing dependency manifests, enforce limits, and order files.
 
+    A simple page keeps only page files (HTML, CSS, JavaScript, README): a small model may still plan a server.
     Returns (ordered files, warnings). Raises ``PlanningError`` for plans that cannot be used.
     """
     warnings: list[str] = []
+    if shape == SIMPLE_PAGE:
+        manifest, architecture, warnings = _page_only(manifest, architecture)
     files: dict[str, PlannedFile] = {}
     for item in manifest.files:
         key = item.path.lower()  # Windows paths are case-insensitive
@@ -110,6 +119,21 @@ def finalize_manifest(
     if cycle_breaks:
         warnings.append("Circular file dependencies were broken at: " + ", ".join(cycle_breaks))
     return ordered, warnings
+
+
+def _page_only(manifest: FileManifest, architecture: ArchitecturePlan) -> tuple[FileManifest, ArchitecturePlan, list[str]]:
+    keep = [f for f in manifest.files if f.path.lower().endswith(SIMPLE_PAGE_FILES)
+            and not PurePosixPath(f.path.lower()).name.startswith(("test", "server", "main."))
+            and not any(part in ("tests", "test", "__tests__", "server", "backend") for part in PurePosixPath(f.path.lower()).parts)]
+    dropped = [f.path for f in manifest.files if f not in keep]
+    if not any(f.path.lower().endswith((".html", ".htm")) for f in keep):
+        raise PlanningError("The file plan has no web page (index.html)")
+    pages = [f.path for f in keep if f.path.lower().endswith((".html", ".htm"))]
+    entry = manifest.entry_point if manifest.entry_point in pages else next(
+        (p for p in pages if p.lower() == "index.html"), pages[0])
+    warnings = [f"Left out {', '.join(dropped)}: a simple page needs no server, dependencies or tests"] if dropped else []
+    return (manifest.model_copy(update={"files": keep, "entry_point": entry}),
+            architecture.model_copy(update={"dependencies": Dependencies()}), warnings)
 
 
 WEB_FOLDERS = ("static", "public", "www", "web", "frontend", "client", "assets", "js", "css")

@@ -279,5 +279,5 @@ async def test_ollama_other_models_are_asked_as_before(settings):
 def test_ai_on_this_computer_gets_a_longer_time_limit(settings):
     local = OllamaProvider(settings).client().timeout
     online = GroqProvider(settings).client().timeout
-    assert local.read == settings.ai_local_request_timeout_seconds == 900
+    assert local.read == settings.ai_local_request_timeout_seconds == 1800
     assert online.read == settings.ai_request_timeout_seconds == 90

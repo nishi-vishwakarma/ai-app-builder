@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     ai_allow_fallback: bool = True
     ai_request_timeout_seconds: float = 90.0
     # AI on this computer (Ollama, LocalAI) runs on the laptop's own processor: one answer can take minutes.
-    ai_local_request_timeout_seconds: float = Field(default=900.0, ge=10)
+    ai_local_request_timeout_seconds: float = Field(default=1800.0, ge=10)
     ai_connect_timeout_seconds: float = 10.0
     ai_health_timeout_seconds: float = 8.0
     ai_max_retries: int = Field(default=2, ge=0, le=5)  # retries per provider, after the first try
@@ -108,7 +108,7 @@ class Settings(BaseSettings):
     ai_request_deadline_seconds: float = Field(default=240.0, ge=0)
     # A whole change request (every AI call it makes), counted from when it leaves the queue. 0: no limit.
     ai_job_deadline_seconds: float = Field(default=240.0, ge=0)
-    ai_local_job_deadline_seconds: float = Field(default=1800.0, ge=0)  # the same, when only local AI is used
+    ai_local_job_deadline_seconds: float = Field(default=3600.0, ge=0)  # the same, when only local AI is used
     ai_model_cache_ttl_seconds: int = 600
     # Model families tried first on any service that offers them free (glob patterns, case-insensitive).
     ai_preferred_model_patterns: CsvList = Field(default_factory=lambda: ["*llama-4*", "*llama4*"])
@@ -167,7 +167,7 @@ class Settings(BaseSettings):
     # "AI on your computer" through the user's own browser tab, for when this app runs on a server that can't reach
     # the user's computer. Default: on in production (a server), off on a copy running on your own computer.
     browser_ai_enabled: bool | None = None
-    browser_ai_timeout_seconds: float = Field(default=600.0, gt=0)  # local models can be slow
+    browser_ai_timeout_seconds: float = Field(default=1800.0, gt=0)  # local models can be slow: 30 minutes per answer
     # Writing and changing code goes to those paid models first (better code); every other step stays free-first.
     ai_paid_first_for_code: bool = True
     together_paid_models: CsvList = Field(default_factory=lambda: ["deepseek-ai/DeepSeek-V4.1-Flash-1214"])

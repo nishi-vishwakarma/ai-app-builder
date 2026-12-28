@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ensureSession, getToken, isDemoSession } from '../api.js'
-import { RichText, friendly } from '../components/ui.jsx'
+import { Progress, RichText, friendly } from '../components/ui.jsx'
 import { ToastProvider } from '../components/feedback.jsx'
 import Home from '../pages/Home.jsx'
 import { BuildBox } from '../pages/Build.jsx'
@@ -520,5 +520,18 @@ describe('AI on your computer', () => {
   it('asks other models as before', () => {
     expect(chatBody({ ...job, json: true }, 'llama3.2', false)).toEqual({ model: 'llama3.2', messages: job.messages,
       max_tokens: 500, temperature: 0.2, stream: false, response_format: { type: 'json_object' } })
+  })
+})
+
+describe('progress', () => {
+  it('a dropped live connection still shows how the job ended', async () => {
+    fakeApi({
+      'GET /api/jobs/j9/events': () => { throw new TypeError('network error') },
+      'GET /api/jobs/j9': { id: 'j9', status: 'failed', progress: 90, events: [] },
+    })
+    const onDone = vi.fn()
+    wrap(<Progress jobId="j9" kind="build" title="Building your app" onDone={onDone} />)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' })))
+    expect(screen.queryByText(/network error/)).toBeNull()
   })
 })

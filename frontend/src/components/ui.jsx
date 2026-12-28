@@ -32,19 +32,30 @@ export function Progress({ jobId, kind, title, onDone }) {
     const controller = new AbortController()
     let finished = false
     const finish = (job) => { if (!finished) { finished = true; setFinal(job); doneRef.current?.(job) } }
+    // The stream can end (server timeout) or drop (a network blip, a proxy closing a long connection) before the
+    // job does: either way, keep asking the server until the job is over. A failed ask is tried again; only
+    // a job that no longer exists, or many failures in a row, is shown as an error.
+    const poll = async () => {
+      let failures = 0
+      while (!finished && !controller.signal.aborted) {
+        try {
+          const job = await api(`/api/jobs/${jobId}`)
+          failures = 0
+          if (job.progress != null) setProgress((p) => Math.max(p, job.progress))
+          if (!['queued', 'running'].includes(job.status)) { finish(job); break }
+        } catch (e) {
+          if (controller.signal.aborted) return
+          if (e.status === 404 || ++failures >= 30) { setError(e); return }
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+    }
     streamJob(jobId, (type, data) => {
       if (type === 'progress' && data.progress != null) setProgress((p) => Math.max(p, data.progress))
       else if (type === 'end') { if (data.status === 'succeeded') setProgress(100); finish(data) }
     }, controller.signal)
-      .then(async () => {
-        // the stream can end (server timeout) before the job does: fall back to polling
-        while (!finished && !controller.signal.aborted) {
-          const job = await api(`/api/jobs/${jobId}`)
-          if (job.progress != null) setProgress((p) => Math.max(p, job.progress))
-          if (!['queued', 'running'].includes(job.status)) { finish(job); break }
-          await new Promise((r) => setTimeout(r, 2000))
-        }
-      })
+      .catch((e) => { if (e.name === 'AbortError') throw e })
+      .then(poll)
       .catch((e) => { if (e.name !== 'AbortError') setError(e) })
     return () => controller.abort()
   }, [jobId])
