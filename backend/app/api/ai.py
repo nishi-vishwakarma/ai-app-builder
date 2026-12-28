@@ -178,9 +178,11 @@ def _browser(ai) -> BrowserProvider:  # noqa: ANN001
 
 
 @router.get("/relay/next", response_model=None, responses={204: {"description": "Nothing to do yet"}})
-async def relay_next(user: CurrentUser, ai: AIDep, wait: float = Query(25.0, ge=0, le=30)) -> Response | dict:
-    """For this user's open browser tab: the next AI request to pass to the AI on their computer (waits for one)."""
-    job = await _browser(ai).relay.next(user.id, wait)
+async def relay_next(user: CurrentUser, ai: AIDep, wait: float = Query(25.0, ge=0, le=30),
+                     tab: str = Query("", max_length=64)) -> Response | dict:
+    """For this user's open browser tab: the next AI request to pass to the AI on their computer (waits for one).
+    ``tab`` names the page, so a request taken by a page that is then closed or reloaded is handed out again."""
+    job = await _browser(ai).relay.next(user.id, wait, tab)
     return job if job is not None else Response(status_code=204)
 
 

@@ -77,6 +77,37 @@ async def test_a_closed_tab_fails_the_request_quickly():
         await relay.ask(1, {"messages": []}, timeout=600)
 
 
+
+@pytest.mark.anyio
+async def test_a_request_whose_page_went_away_is_handed_to_the_next_page():
+    """Seen live: the page was reloaded while its AI was answering, and the change then waited 30 minutes for an
+    answer that would never come. A page keeps asking for work while its AI answers; one that stops is gone."""
+    now = [0.0]
+    relay = BrowserRelay(clock=lambda: now[0])
+    relay.check_seconds = 0.02
+    asking = asyncio.create_task(relay.ask(1, {"messages": []}, timeout=600))
+    first = await relay.next(1, 1, tab="old")  # the old page takes it...
+    now[0] = 100.0  # ...and is reloaded: it never asks again
+    again = await relay.next(1, 2, tab="new")
+    assert again["id"] == first["id"]  # the reloaded page gets the same request
+    assert relay.answer(1, again["id"], {"text": "done"})
+    assert (await asking)["text"] == "done"
+
+
+@pytest.mark.anyio
+async def test_a_page_still_working_keeps_its_request():
+    now = [0.0]
+    relay = BrowserRelay(clock=lambda: now[0])
+    relay.check_seconds = 0.02
+    asking = asyncio.create_task(relay.ask(1, {"messages": []}, timeout=600))
+    first = await relay.next(1, 1, tab="a")
+    now[0] = 100.0
+    keeps_asking = asyncio.create_task(relay.next(1, 0.5, tab="a"))  # page a is alive, its AI still answering
+    assert await relay.next(1, 0.3, tab="b") is None  # so another page is not given the same request
+    assert await keeps_asking is None
+    assert relay.answer(1, first["id"], {"text": "from a"})
+    assert (await asking)["text"] == "from a"
+
 def test_the_relay_api_is_only_there_on_a_server_and_needs_sign_in(tmp_path, fake_ai):
     for enabled, expected in ((False, 404), (True, 204)):
         app = create_app(make_settings(tmp_path / str(enabled), browser_ai_enabled=enabled), ai_transport=fake_ai.transport())

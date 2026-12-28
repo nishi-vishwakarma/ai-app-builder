@@ -99,6 +99,9 @@ async function runOne(job) {
   set({ handled: state.handled + 1 })
 }
 
+// This page's own name for the server: a request taken by a page that is then reloaded or closed is handed out again.
+const TAB = Math.random().toString(36).slice(2, 12)
+
 let loop = null
 // Start passing requests on (no-op if already running). Stops on its own when stop() is called.
 export function start() {
@@ -110,7 +113,7 @@ export function start() {
     if (state.status !== 'ready') await findModels()
     while (loop === token) {
       try {
-        const job = await api('/api/ai/relay/next?wait=25')
+        const job = await api(`/api/ai/relay/next?wait=25&tab=${TAB}`)
         if (job) runOne(job) // in parallel, so this tab keeps answering the server while the AI works
       } catch (e) {
         if (e.status === 404 || e.status === 401) { stop(); return } // not used here, or signed out

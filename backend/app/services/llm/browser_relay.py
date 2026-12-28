@@ -6,6 +6,10 @@ visitor's browser can. So a request for "AI on your computer" waits here until t
 
 A request is only ever given to, and only answered by, the user it belongs to. Everything is in memory: this
 works for one server process (Render's free plan runs one).
+
+Each open page has its own ``tab`` id. A page keeps asking for work while its AI answers, so a page that took a
+request and stopped asking (reloaded, closed, or frozen by the browser) is gone: the request is handed out again,
+to the next page that asks, instead of waiting for an answer that will never come.
 """
 
 from __future__ import annotations
@@ -28,15 +32,27 @@ class _Request:
     payload: dict[str, Any]
     future: asyncio.Future = field(repr=False)
     taken: bool = False
+    taker: str = ""  # the tab that took it
+    handed_out: int = 0
 
 
 class BrowserRelay:
+    check_seconds = 5.0  # how often a waiting request checks on its page
+
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._queues: dict[int, asyncio.Queue[str]] = defaultdict(asyncio.Queue)
         self._requests: dict[str, _Request] = {}
         self._last_seen: dict[int, float] = {}
         self._waiting: dict[int, int] = defaultdict(int)
+        self._tab_seen: dict[tuple[int, str], float] = {}
+        self._tab_waiting: dict[tuple[int, str], int] = defaultdict(int)
+
+    def _tab_alive(self, user_id: int, tab: str) -> bool:
+        if self._tab_waiting[(user_id, tab)] > 0:
+            return True
+        seen = self._tab_seen.get((user_id, tab))
+        return seen is not None and self._clock() - seen < CONNECTED_FOR_SECONDS
 
     def connected(self, user_id: int) -> bool:
         if self._waiting[user_id] > 0:
@@ -58,17 +74,21 @@ class BrowserRelay:
                 if left <= 0:
                     raise TimeoutError
                 try:
-                    return await asyncio.wait_for(asyncio.shield(request.future), min(5.0, left))
+                    return await asyncio.wait_for(asyncio.shield(request.future), min(self.check_seconds, left))
                 except TimeoutError:
+                    if request.taken and not self._tab_alive(user_id, request.taker):
+                        request.taken, request.taker = False, ""  # its page is gone: give it to the next one
+                        self._queues[user_id].put_nowait(request_id)
                     if not request.taken and not self.connected(user_id):
                         raise ConnectionError from None
         finally:
             self._requests.pop(request_id, None)
 
-    async def next(self, user_id: int, wait: float) -> dict[str, Any] | None:
+    async def next(self, user_id: int, wait: float, tab: str = "") -> dict[str, Any] | None:
         """The next request for this user's browser, waiting up to ``wait`` seconds for one."""
-        self._last_seen[user_id] = self._clock()
+        self._last_seen[user_id] = self._tab_seen[(user_id, tab)] = self._clock()
         self._waiting[user_id] += 1
+        self._tab_waiting[(user_id, tab)] += 1
         queue = self._queues[user_id]
         try:
             end = self._clock() + wait
@@ -81,13 +101,15 @@ class BrowserRelay:
                 except TimeoutError:
                     return None
                 request = self._requests.get(request_id)
-                if request is None or request.future.done():
-                    continue  # gave up already
-                request.taken = True
+                if request is None or request.future.done() or request.taken:
+                    continue  # gave up already, or handed out again and taken meanwhile
+                request.taken, request.taker = True, tab
+                request.handed_out += 1
                 return {"id": request_id, **request.payload}
         finally:
             self._waiting[user_id] -= 1
-            self._last_seen[user_id] = self._clock()
+            self._tab_waiting[(user_id, tab)] -= 1
+            self._last_seen[user_id] = self._tab_seen[(user_id, tab)] = self._clock()
 
     def answer(self, user_id: int, request_id: str, result: dict[str, Any]) -> bool:
         request = self._requests.get(request_id)
