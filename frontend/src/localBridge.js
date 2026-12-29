@@ -95,9 +95,29 @@ async function runOne(job) {
   } catch (e) {
     answer.error = String(e.message || e).slice(0, 1900)
   }
-  await api(`/api/ai/relay/${encodeURIComponent(job.id)}`, { method: 'POST', body: answer }).catch(() => {})
+  await sendAnswer(job.id, answer)
   set({ handled: state.handled + 1 })
 }
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// The answer took minutes to make: a moment's network trouble must not lose it (the server would wait for it).
+export async function sendAnswer(id, answer, waits = [2000, 5000, 10000, 20000]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await api(`/api/ai/relay/${encodeURIComponent(id)}`, { method: 'POST', body: answer })
+      return true
+    } catch (e) {
+      if (e.status && e.status < 500 && e.status !== 429) return false // no longer waited for, or signed out
+      if (attempt >= waits.length) return false
+      await pause(waits[attempt])
+    }
+  }
+}
+
+// Asking the server for work waits up to 25 seconds; a request that hangs past this is dropped and asked again,
+// so a stuck connection can't quietly stop this tab from passing requests on.
+export const ASK_LIMIT_MS = 45000
 
 // This page's own name for the server: a request taken by a page that is then reloaded or closed is handed out again.
 const TAB = Math.random().toString(36).slice(2, 12)
@@ -112,12 +132,16 @@ export function start() {
   ;(async () => {
     if (state.status !== 'ready') await findModels()
     while (loop === token) {
+      const ask = new AbortController()
+      const timer = setTimeout(() => ask.abort(), ASK_LIMIT_MS)
       try {
-        const job = await api(`/api/ai/relay/next?wait=25&tab=${TAB}`)
+        const job = await api(`/api/ai/relay/next?wait=25&tab=${TAB}`, { signal: ask.signal })
         if (job) runOne(job) // in parallel, so this tab keeps answering the server while the AI works
       } catch (e) {
         if (e.status === 404 || e.status === 401) { stop(); return } // not used here, or signed out
-        await new Promise((r) => setTimeout(r, 5000))
+        if (!ask.signal.aborted) await pause(5000) // a hung request is asked again at once
+      } finally {
+        clearTimeout(timer)
       }
     }
   })()

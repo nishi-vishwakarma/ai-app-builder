@@ -92,6 +92,8 @@ from app.utils.file_utils import UnsafePathError, resolve_inside
 
 logger = logging.getLogger(__name__)
 
+NO_CHANGE_MESSAGE = ("The AI didn't change anything, so your app may already have this. If it isn't working, describe "
+                     "what goes wrong instead, for example: \"pressing Delete doesn't remove anything\".")
 MODIFIABLE_STATUSES = {"generated": ("ready", "validation_failed"), "github": ("ready",)}
 TESTS_NOTE = ("Tests were identified but not run. Run them with POST /api/projects/{id}/test, or apply with "
               "run_tests=true.")
@@ -418,7 +420,7 @@ class ModificationService:
             self._update(modification_id, warnings=warnings)
             job.raise_if_cancelled()
         if not proposed:
-            raise PlanningError("The AI produced no actual change to any file")
+            raise PlanningError(NO_CHANGE_MESSAGE)
 
         # ---- 5. validating (+ bounded corrections)
         self._update(modification_id, stage="validating")

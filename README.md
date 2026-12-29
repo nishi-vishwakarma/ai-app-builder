@@ -313,6 +313,11 @@ models can't count lines) and gets up to 3 tries to fix it. A try that makes thi
 remain, or the AI stops answering partway, you still get the change: the page lists what the check found, and you
 can press Try again or apply it anyway.
 
+The automatic check also looks for two mistakes small models make that parse but stop a page when it runs: a
+`const` that is changed later, and `classList.add('')` (an empty class name). If the AI on your computer loses touch
+with this app for a moment (a dropped connection, a reload), a request waits up to 2 minutes for the tab to come back
+(`BROWSER_AI_RECONNECT_SECONDS`) before it fails, and a finished answer is sent again if sending it fails.
+
 ### Email confirmation and password reset (Brevo)
 
 Set `BREVO_API_KEY` and `EMAIL_FROM_ADDRESS` (a sender address confirmed in Brevo; free plan: 300 emails a day).

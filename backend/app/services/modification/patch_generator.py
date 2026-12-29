@@ -362,13 +362,30 @@ async def _rewrite_file(
 
 
 def _code_of(answer: str) -> str:
-    """The code in an answer: without a fence around all of it, or the longest fenced block when there is text around."""
+    """The code in an answer: without a fence around all of it, or the longest fenced block when there is text around,
+    and without the "===== app.js =====" lines that mark the file in our request (small models copy them)."""
+    answer = _without_markers(answer)
     text = strip_code_fences(answer)
     if text is answer and "```" in answer:
         blocks = re.findall(r"```[^\n`]*\n(.*?)```", answer, flags=re.S)
         if blocks:
-            return max(blocks, key=len)
-    return text
+            text = max(blocks, key=len)
+    return _without_markers(text)
+
+
+_MARKER_LINE = re.compile(r"={3,}\s*(?:end of\s+)?`?[\w./\\-]+`?\s*={3,}")
+
+
+def _without_markers(text: str) -> str:
+    lines = text.replace("\r\n", "\n").split("\n")
+    start, end = 0, len(lines)
+    while start < end and (not lines[start].strip() or _MARKER_LINE.fullmatch(lines[start].strip())):
+        start += 1
+    while end > start and (not lines[end - 1].strip() or _MARKER_LINE.fullmatch(lines[end - 1].strip())):
+        end -= 1
+    if start == 0 and end == len(lines):
+        return text
+    return "\n".join(lines[start:end]) + "\n"
 
 
 def _first_line(text: str) -> str:

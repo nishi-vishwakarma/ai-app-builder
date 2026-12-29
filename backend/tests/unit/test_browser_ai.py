@@ -48,7 +48,8 @@ async def test_the_users_browser_answers_with_their_local_ai(tmp_path, db, fake_
 
 @pytest.mark.anyio
 async def test_without_an_open_tab_it_says_so_instead_of_waiting(tmp_path, db, fake_ai):
-    manager = build_manager(make_settings(tmp_path, browser_ai_enabled=True, ollama_enabled=False), db, fake_ai)
+    manager = build_manager(make_settings(tmp_path, browser_ai_enabled=True, ollama_enabled=False,
+                                          browser_ai_reconnect_seconds=0.3), db, fake_ai)
     with pytest.raises(AIUnavailableError) as caught:
         await asyncio.wait_for(manager.complete(REQ, AIContext(user_id=7, local_only=True)), 5)
     assert "your computer is not connected" in str(caught.value.details)
@@ -68,13 +69,37 @@ async def test_a_request_is_only_given_to_and_answered_by_its_own_user():
 
 
 @pytest.mark.anyio
-async def test_a_closed_tab_fails_the_request_quickly():
+async def test_a_closed_tab_fails_the_request_after_a_short_wait():
     now = [0.0]
     relay = BrowserRelay(clock=lambda: now[0])
+    relay.check_seconds, relay.reconnect_seconds = 0.02, 120.0
     await relay.next(1, 0)  # seen at t=0
-    now[0] = 100.0  # long gone
+    now[0] = 100.0  # gone
+    asking = asyncio.create_task(relay.ask(1, {"messages": []}, timeout=6000))
+    await asyncio.sleep(0.1)
+    assert not asking.done()  # it may only have lost touch for a moment
+    now[0] = 300.0  # gone for longer than the wait
     with pytest.raises(ConnectionError):
-        await relay.ask(1, {"messages": []}, timeout=600)
+        await asyncio.wait_for(asking, 2)
+
+
+@pytest.mark.anyio
+async def test_a_tab_that_loses_touch_for_a_moment_still_gets_the_request():
+    """Seen live: a build stopped with "The AI on your computer didn't answer" right after the AI had answered, with
+    Ollama running and the tab open: no next request ever reached the AI."""
+    now = [0.0]
+    relay = BrowserRelay(clock=lambda: now[0])
+    relay.check_seconds, relay.reconnect_seconds = 0.02, 120.0
+    await relay.next(1, 0, tab="a")
+    now[0] = 100.0  # the tab has not asked for 100 seconds
+    waiting = asyncio.create_task(relay.wait_connected(1))
+    asking = asyncio.create_task(relay.ask(1, {"messages": []}, timeout=6000))
+    await asyncio.sleep(0.1)
+    now[0] = 150.0
+    job = await relay.next(1, 1, tab="a")  # it is back
+    assert await waiting is True
+    assert relay.answer(1, job["id"], {"text": "done"})
+    assert (await asking)["text"] == "done"
 
 
 

@@ -41,6 +41,7 @@ class BrowserProvider(BaseProvider):
     def __init__(self, settings: Settings, transport: Any = None) -> None:
         super().__init__(settings, transport)
         self.relay = BrowserRelay()
+        self.relay.reconnect_seconds = settings.browser_ai_reconnect_seconds
 
     @property
     def enabled(self) -> bool:
@@ -64,7 +65,7 @@ class BrowserProvider(BaseProvider):
         user_id = current_ai_user.get()
         if not self.enabled:
             raise ProviderError(self.name, ErrorKind.NOT_CONFIGURED, f"{self.display_name} is switched off")
-        if user_id is None or not self.relay.connected(user_id):
+        if user_id is None or not await self.relay.wait_connected(user_id):
             raise ProviderError(self.name, ErrorKind.NOT_CONFIGURED,
                                 "your computer is not connected: keep this app open in your browser, with your AI "
                                 "(Ollama or LM Studio) running and set up in Settings")

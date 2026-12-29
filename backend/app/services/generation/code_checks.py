@@ -56,6 +56,9 @@ PY_BUILTINS = frozenset(dir(builtins)) | {"__file__", "__name__", "__doc__", "__
 class CheckResult:
     problems: list[str] = field(default_factory=list)  # must be fixed before the file is used
     notes: list[str] = field(default_factory=list)  # worth knowing, not proof of a mistake
+    # Code that is whole and parses, but stops when it runs (e.g. a const changed later). Not damage from joining
+    # parts of a file (``problems``), so a joined file is not written again for these: the full check reports them.
+    mistakes: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -156,7 +159,84 @@ def _check_js(content: str) -> CheckResult:
             result.problems.append(f"'{name}' on line {line} is not defined")
         else:
             result.notes.append(f"'{name}' on line {line} is not declared in this file (a library global?)")
+    result.mistakes.extend(_js_runtime_mistakes(tree.root_node))
     return result
+
+
+_CLASS_LIST_THROWS = ("add", "remove", "toggle", "replace")  # these throw on an empty class name
+_EMPTY_STRINGS = ("''", '""', "``")
+_DECLARING = ("variable_declarator", "function_declaration", "generator_function_declaration", "class_declaration",
+              "formal_parameters", "catch_clause", "import_specifier", "namespace_import", "import_clause")
+
+
+def _js_runtime_mistakes(root) -> list[str]:  # noqa: ANN001
+    """Mistakes that parse but stop the page when they run (seen in small models' code):
+    a ``const`` that is changed later, and ``classList.add('')`` (or ``add(x ? 'a' : '')``)."""
+    problems: list[str] = []
+    consts: dict[str, int] = {}  # name -> line of its const declaration
+    declarations: dict[str, int] = {}  # name -> how many times it is declared in any way
+    changes: list[tuple[str, int]] = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        kind = node.type
+        if kind == "lexical_declaration" and node.children and node.children[0].type == "const":
+            for declarator in node.named_children:
+                if declarator.type == "variable_declarator" and declarator.child_by_field_name("name") is not None:
+                    for name in _binding_names(declarator.child_by_field_name("name")):
+                        consts.setdefault(name, declarator.start_point[0] + 1)
+        if kind in _DECLARING:
+            target = node if kind in ("formal_parameters",) else (
+                node.child_by_field_name("name") or node.child_by_field_name("parameter"))
+            names = _binding_names(target) if target is not None else (
+                [c.text.decode("utf-8", "replace") for c in node.named_children if c.type == "identifier"])
+            for name in names:
+                declarations[name] = declarations.get(name, 0) + 1
+        elif kind in ("arrow_function",) and node.child_by_field_name("parameter") is not None:
+            for name in _binding_names(node.child_by_field_name("parameter")):
+                declarations[name] = declarations.get(name, 0) + 1
+        elif kind in ("assignment_expression", "augmented_assignment_expression"):
+            left = node.child_by_field_name("left")
+            if left is not None and left.type == "identifier":
+                changes.append((left.text.decode("utf-8", "replace"), node.start_point[0] + 1))
+        elif kind == "update_expression":
+            argument = node.child_by_field_name("argument")
+            if argument is not None and argument.type == "identifier":
+                changes.append((argument.text.decode("utf-8", "replace"), node.start_point[0] + 1))
+        elif kind == "call_expression":
+            problem = _empty_class_name(node)
+            if problem:
+                problems.append(problem)
+    reported: set[str] = set()
+    for name, line in sorted(changes, key=lambda change: change[1]):
+        # Only when the name is declared once (so the change cannot be to another variable of the same name).
+        if name in consts and declarations.get(name) == 1 and name not in reported:
+            reported.add(name)
+            problems.append(f"'{name}' is changed on line {line}, but it is declared with const (line {consts[name]}), "
+                            "which stops the script; declare it with let")
+    return sorted(problems, key=lambda p: int(re.search(r"line (\d+)", p).group(1)))
+
+
+def _empty_class_name(call) -> str | None:  # noqa: ANN001
+    function = call.child_by_field_name("function")
+    if function is None or function.type != "member_expression":
+        return None
+    method = function.child_by_field_name("property")
+    target = function.child_by_field_name("object")
+    if (method is None or method.text.decode("utf-8", "replace") not in _CLASS_LIST_THROWS or target is None
+            or target.type != "member_expression" or target.child_by_field_name("property") is None
+            or target.child_by_field_name("property").text.decode("utf-8", "replace") != "classList"):
+        return None
+    arguments = call.child_by_field_name("arguments")
+    for argument in arguments.named_children if arguments is not None else []:
+        branches = [argument.child_by_field_name("consequence"), argument.child_by_field_name("alternative")] \
+            if argument.type == "ternary_expression" else [argument]
+        if any(b is not None and b.text.decode("utf-8", "replace") in _EMPTY_STRINGS for b in branches):
+            return (f"classList.{method.text.decode('utf-8', 'replace')}() on line {call.start_point[0] + 1} gets an "
+                    "empty class name, which stops the script; only call it when there is a class to "
+                    "add (for example classList.toggle('done', isDone))")
+    return None
 
 
 # ---- Python ----------------------------------------------------------------------------------------------------

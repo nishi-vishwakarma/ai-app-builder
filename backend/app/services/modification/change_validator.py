@@ -24,6 +24,7 @@ from typing import Any
 
 from app.services.code_analysis.code_analyzer import FileAnalysis, analyze_file
 from app.services.code_analysis.code_indexer import IndexResult
+from app.services.generation.code_checks import check_code
 from app.services.code_analysis.dependency_analyzer import internal_import_graph, package_mains, parse_manifests
 from app.services.code_analysis.project_scanner import ScannedFile
 from app.services.generation.project_validator import (
@@ -135,6 +136,16 @@ def validate_changes(
                 issues.append(_issue("warning", "syntax", f"Syntax error was already present: {after.error}", path))
             else:
                 issues.append(_issue("error", "syntax", f"The change introduces a syntax error: {after.error}", path))
+        else:
+            # Mistakes that parse but stop the code when it runs (an undefined name, a const changed later, ...).
+            # Only what the change adds is an error; one that was already there is reported as a warning.
+            had = {_without_lines(p) for p in _code_problems(path, old)} if old is not None else set()
+            for problem in _code_problems(path, new):
+                if _without_lines(problem) in had:
+                    issues.append(_issue("warning", "names", f"Already in the code before: {problem}", path))
+                else:
+                    issues.append(_issue("error", "names", f"The change makes the code stop when it runs: {problem}",
+                                         path))
         name = PurePosixPath(path).name.lower()
         if name.endswith(".json") and not name.startswith(JSONC_NAMES):
             try:
@@ -234,6 +245,15 @@ def validate_changes(
         "executed": False,
         "note": "Static checks only; tests are executed by the isolated runner (Phase 5).",
     }
+
+
+def _code_problems(path: str, text: str) -> list[str]:
+    check = check_code(path, text)
+    return check.problems + check.mistakes
+
+
+def _without_lines(problem: str) -> str:
+    return re.sub(r"\bline \d+", "line", problem)
 
 
 def problems_by_file(report: dict[str, Any], texts: dict[str, str | None] | None = None) -> dict[str, list[str]]:

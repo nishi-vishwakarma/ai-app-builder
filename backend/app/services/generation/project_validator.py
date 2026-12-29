@@ -644,7 +644,8 @@ def _names(ctx: _Ctx) -> None:
         text = ctx.text(rel)
         if text is None:
             continue
-        for problem in check_code(rel, text).problems:
+        check = check_code(rel, text)
+        for problem in check.problems + check.mistakes:
             if "syntax error" not in problem:  # reported by the syntax check already
                 line = re.search(r"on line (\d+)", problem)
                 ctx.add("error", "names", problem, rel, int(line.group(1)) if line else None)

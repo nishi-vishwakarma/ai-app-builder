@@ -168,6 +168,8 @@ class Settings(BaseSettings):
     # the user's computer. Default: on in production (a server), off on a copy running on your own computer.
     browser_ai_enabled: bool | None = None
     browser_ai_timeout_seconds: float = Field(default=1800.0, gt=0)  # local models can be slow: 30 minutes per answer
+    # How long a request waits for the person's tab to come back (a dropped connection, a reload) before failing.
+    browser_ai_reconnect_seconds: float = Field(default=120.0, ge=0)
     # Writing and changing code goes to those paid models first (better code); every other step stays free-first.
     ai_paid_first_for_code: bool = True
     together_paid_models: CsvList = Field(default_factory=lambda: ["deepseek-ai/DeepSeek-V4.1-Flash-1214"])

@@ -124,6 +124,14 @@ def test_explanations_around_a_whole_file_are_left_out() -> None:
     assert run(ai, AIContext(local_only=True)).content == CHANGED
 
 
+def test_the_lines_that_mark_the_file_in_the_request_are_left_out() -> None:
+    """Seen live: qwen2.5-coder:3b returned the file between our own "===== app.js =====" lines."""
+    for answer in ("===== app.js =====\n" + CHANGED + "===== end of app.js =====\n",
+                   "```js\n===== app.js =====\n" + CHANGED + "===== end of app.js =====\n```",
+                   "===== app.js =====\n```js\n" + CHANGED + "```\n===== end of app.js ====="):
+        assert run(Scripted((answer, "stop")), AIContext(local_only=True)).content == CHANGED, answer
+
+
 def test_a_partial_answer_is_only_put_in_place_when_it_is_clearly_safe() -> None:
     from app.services.modification.snippet_merge import merge_snippet
 

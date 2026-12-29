@@ -38,6 +38,9 @@ class _Request:
 
 class BrowserRelay:
     check_seconds = 5.0  # how often a waiting request checks on its page
+    # A page can lose touch for a moment (a dropped connection, a reload, a slow network): a request fails only if no
+    # page of this user has asked for work for this long.
+    reconnect_seconds = 120.0
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -60,6 +63,15 @@ class BrowserRelay:
         seen = self._last_seen.get(user_id)
         return seen is not None and self._clock() - seen < CONNECTED_FOR_SECONDS
 
+    async def wait_connected(self, user_id: int) -> bool:
+        """Whether one of the user's pages is there, waiting up to ``reconnect_seconds`` for one to come back."""
+        start = self._clock()
+        while not self.connected(user_id):
+            if self._clock() - start >= self.reconnect_seconds:
+                return False
+            await asyncio.sleep(min(1.0, self.check_seconds))
+        return True
+
     async def ask(self, user_id: int, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         """Wait for the user's browser to answer. Raises TimeoutError if it does not answer in time,
         or ConnectionError if the browser goes away before collecting the request."""
@@ -68,6 +80,7 @@ class BrowserRelay:
         self._requests[request_id] = request
         self._queues[user_id].put_nowait(request_id)
         deadline = self._clock() + timeout
+        lost_since: float | None = None  # when the last page of this user was last there
         try:
             while True:
                 left = deadline - self._clock()
@@ -79,8 +92,12 @@ class BrowserRelay:
                     if request.taken and not self._tab_alive(user_id, request.taker):
                         request.taken, request.taker = False, ""  # its page is gone: give it to the next one
                         self._queues[user_id].put_nowait(request_id)
-                    if not request.taken and not self.connected(user_id):
-                        raise ConnectionError from None
+                    if self.connected(user_id):
+                        lost_since = None
+                    elif not request.taken:
+                        lost_since = self._clock() if lost_since is None else lost_since
+                        if self._clock() - lost_since >= self.reconnect_seconds:
+                            raise ConnectionError from None
         finally:
             self._requests.pop(request_id, None)
 

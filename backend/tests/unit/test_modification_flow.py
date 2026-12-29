@@ -565,3 +565,12 @@ def test_the_ai_stopping_during_corrections_still_shows_the_change(env: Env) -> 
     assert mod["validation"]["passed"] is False and "accept_validation_errors" in mod["requires"]
     assert any("stopped answering" in w for w in mod["warnings"])
     assert env.read("app/store.py") == STORE  # nothing applied
+
+
+def test_a_change_that_changes_nothing_says_what_to_do(env: Env) -> None:
+    env.script.plan = {"is_code_change_request": True, "summary": "Delete habits",
+                       "changes": [{"path": "app/store.py", "action": "modify", "description": "add delete"}]}
+    env.script.edits["app/store.py"] = [block("def list_items():", "def list_items():")]  # the file comes back the same
+    mod, job = env.propose()
+    assert job["status"] == "failed" and mod["approval_status"] == "failed"
+    assert job["error"].startswith("The AI didn't change anything, so your app may already have this.")

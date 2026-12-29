@@ -17,7 +17,7 @@ import { SendToGitHub, changeName } from '../components/SendToGitHub.jsx'
 import { GitHubAccount, GitHubReturnNotice } from '../components/GitHubConnect.jsx'
 import Login from '../pages/Login.jsx'
 import { fakeApi } from './fakeApi.js'
-import { chatBody, THINKING_ROOM } from '../localBridge.js'
+import { chatBody, sendAnswer, THINKING_ROOM } from '../localBridge.js'
 
 const wrap = (ui, path = '/') => render(
   <ToastProvider><MemoryRouter initialEntries={[path]}>
@@ -197,6 +197,18 @@ describe('change review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(onRetry).toHaveBeenCalledWith('add the option to delete a habit'))
     expect(calls.some((c) => c.path === '/api/projects/1/changes/reject')).toBe(true) // the old one is discarded first
+  })
+})
+
+describe('AI on your computer', () => {
+  it('sends a finished answer again after a network problem, but not when it is no longer wanted', async () => {
+    let tries = 0
+    fakeApi({ 'POST /api/ai/relay/abc': () => (++tries < 3 ? { status: 502, body: {} } : null) })
+    expect(await sendAnswer('abc', { text: 'done' }, [0, 0, 0])).toBe(true)
+    expect(tries).toBe(3)
+    const calls = fakeApi({ 'POST /api/ai/relay/gone': { status: 404, body: { error: { message: 'no longer waiting' } } } })
+    expect(await sendAnswer('gone', { text: 'late' }, [0, 0, 0])).toBe(false)
+    expect(calls).toHaveLength(1)
   })
 })
 
