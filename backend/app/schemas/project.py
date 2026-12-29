@@ -103,6 +103,13 @@ class ClarificationQuestionOut(BaseModel):
     answer: str | None = None
 
 
+class FeatureOut(BaseModel):
+    text: str
+    confirmed: bool
+    file: str | None = None
+    name: str | None = None
+
+
 class GenerationOut(BaseModel):
     """The full record of a generation run (spec, plan, files, validation)."""
 
@@ -119,6 +126,8 @@ class GenerationOut(BaseModel):
     manifest: dict[str, Any] | None
     files: list[GeneratedFileOut]
     validation: dict[str, Any] | None
+    features: list[FeatureOut] | None = Field(default=None, description=(
+        "Each planned feature, confirmed only while the code the AI pointed at exists; null if never checked"))
     warnings: list[str]
     correction_attempts: int
     run_count: int

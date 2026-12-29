@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 
 from app.services.code_analysis import tree_sitter_support
 from app.services.generation.code_checks import check_code
+from app.services.generation.inline_handlers import check_inline_handlers
 from app.services.generation.page_checks import check_pages
 from app.schemas.generation import (
     TestDiscovery,
@@ -656,6 +657,8 @@ def _pages(ctx: _Ctx) -> None:
     texts = {rel: ctx.text(rel) for rel in ctx.files if rel.lower().endswith((".html", ".htm", ".js", ".mjs", ".css"))}
     for issue in check_pages({rel: text for rel, text in texts.items() if text is not None}):
         ctx.add(issue.severity, "pages", issue.message, issue.file, issue.line)
+    for found in check_inline_handlers({rel: text for rel, text in texts.items() if text is not None}):
+        ctx.add("error", "pages", found.message, found.file, found.line)
 
 
 def _discover_tests(ctx: _Ctx) -> TestDiscovery:

@@ -75,7 +75,7 @@ def test_a_one_page_request_builds_only_the_page(client: TestClient, auth_header
     assert job["status"] == "succeeded", job
 
     # every step was told to build one simple page
-    assert page_script.prompts and all(SIMPLE_MARK in p for p in page_script.prompts)
+    assert page_script.prompts and all(SIMPLE_MARK in p for p in page_script.prompts if "FeatureCheck" not in p)
     # the server, its dependencies and its tests were never written
     assert not any(k in page_script.calls for k in ("code:main.py", "code:requirements.txt", "code:tests/test_main.py"))
     pid = started["project"]["id"]

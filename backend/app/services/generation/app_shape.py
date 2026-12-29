@@ -65,6 +65,8 @@ The shape (keep to it exactly):
   devices, email), keep the data in this browser instead and say so in the README under "## Good to know".
 - Every feature in the requirements has a visible control. Validate input before using it and show messages on
   the page (never alert()); show an empty state when there is nothing to list.
+- Use addEventListener, never inline onclick: attach every event handler in app.js, also for elements app.js
+  creates (attach it right after creating the element), never with an onclick (or other on...) attribute.
 - The page looks finished and modern: a clear layout, readable typography, spacing, hover and focus states, and
   it works on a phone (responsive CSS).
 - Keep every file small enough to write in one answer (about 300 lines at most).

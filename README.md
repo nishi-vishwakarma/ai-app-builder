@@ -318,6 +318,17 @@ The automatic check also looks for two mistakes small models make that parse but
 with this app for a moment (a dropped connection, a reload), a request waits up to 2 minutes for the tab to come back
 (`BROWSER_AI_RECONNECT_SECONDS`) before it fails, and a finished answer is sent again if sending it fails.
 
+The check also finds inline handlers such as `onclick="deleteHabit(1)"` (in HTML, or in HTML built inside a
+JavaScript string) that call a function defined inside another function, such as a `DOMContentLoaded` callback, or
+in a module script: the page can't reach it, so the click does nothing. It reports both lines, and the AI is told
+to use addEventListener instead (every prompt that writes code says so). For a change, this counts in every file
+the change writes, also when the mistake was already there.
+
+"What it can do" on a project page ticks a feature only when its code was found: after a build, the AI names the
+file and the function, element id or route that does each feature (one extra request), and the app checks that
+the name really is in that file, again each time the page is opened. Features it can't confirm are shown without
+a tick, as "not found in the code"; if the check couldn't run, nothing is ticked.
+
 ### Email confirmation and password reset (Brevo)
 
 Set `BREVO_API_KEY` and `EMAIL_FROM_ADDRESS` (a sender address confirmed in Brevo; free plan: 300 emails a day).

@@ -79,6 +79,11 @@ class Script:
         self.fixes: dict[str, list[str]] = {}  # path -> successive answers to "Fix" requests
         self.calls: Counter[str] = Counter()
         self.prompts: list[str] = []
+        # Which features the code has: "add" is in todo/store.py; the second answer names code that isn't there.
+        self.features: dict[str, Any] = {"features": [
+            {"number": 1, "implemented": True, "file": "todo/store.py", "name": "add"},
+            {"number": 2, "implemented": True, "file": "todo/store.py", "name": "list_everything"},
+        ]}
 
     def __call__(self, provider: str, body: dict[str, Any]) -> str:
         blob = json.dumps(body)
@@ -102,6 +107,9 @@ class Script:
             if isinstance(self.requirements, list):  # successive answers
                 return json.dumps(self.requirements.pop(0) if len(self.requirements) > 1 else self.requirements[0])
             return json.dumps(self.requirements)
+        if "FeatureCheck" in blob:
+            self.calls["features"] += 1
+            return json.dumps(self.features)
         raise AssertionError("unrecognised AI request")
 
 
@@ -151,7 +159,7 @@ def test_full_generation_succeeds(client: TestClient, auth_headers: dict, script
     assert gen["technology_stack"]["language"] == "python"
     assert gen["execution_instructions"] == ["python main.py list"]
     assert gen["correction_attempts"] == 0
-    assert gen["ai_requests"] == 3 + len(CODE)  # requirements + architecture + manifest + one per file
+    assert gen["ai_requests"] == 4 + len(CODE)  # requirements + architecture + manifest + one per file + features
     # dependencies are generated before the files that use them
     order = [f["path"] for f in gen["manifest"]["files"]]
     assert order.index("todo/store.py") < order.index("main.py")
@@ -309,7 +317,7 @@ def test_failure_then_resume_skips_completed_stages(
     gen = client.get(f"/api/projects/{project_id}/generation", headers=auth_headers).json()
     assert gen["status"] == "succeeded" and gen["run_count"] == 2
     new_calls = script.calls - before
-    assert set(new_calls) == {"code:main.py", "code:tests/test_store.py"}  # nothing redone
+    assert set(new_calls) == {"code:main.py", "code:tests/test_store.py", "features"}  # nothing redone
     # succeeded generations cannot be "retried"
     assert client.post(f"/api/projects/{project_id}/generate/retry", headers=auth_headers).status_code == 409
 
@@ -505,3 +513,29 @@ def test_a_build_that_wrote_nothing_does_not_use_a_daily_build(
     assert job["status"] == "failed"
     usage = client.get("/api/users/usage", headers=auth_headers).json()
     assert usage["limits"]["generations_today"]["used"] == 0
+
+
+def test_only_features_whose_code_exists_are_confirmed(client: TestClient, auth_headers: dict, script: Script) -> None:
+    started = start(client, auth_headers, name="Todo")
+    assert wait_for_job(client, auth_headers, started["job_id"])["status"] == "succeeded"
+    project_id = started["project"]["id"]
+    gen = client.get(f"/api/projects/{project_id}/generation", headers=auth_headers).json()
+    assert script.calls["features"] == 1
+    assert gen["features"] == [
+        {"text": "Add a task", "confirmed": True, "file": "todo/store.py", "name": "add"},
+        {"text": "List tasks", "confirmed": False, "file": None, "name": None},  # the AI named code that isn't there
+    ]
+    # Checked against the files each time: code that goes away loses its tick.
+    root = Path(client.get(f"/api/projects/{project_id}", headers=auth_headers).json()["path"])
+    (root / "todo/store.py").write_text("TASKS = []\n", encoding="utf-8")
+    gen = client.get(f"/api/projects/{project_id}/generation", headers=auth_headers).json()
+    assert [f["confirmed"] for f in gen["features"]] == [False, False]
+
+
+def test_a_failed_feature_check_leaves_the_build_finished(client: TestClient, auth_headers: dict, script: Script) -> None:
+    script.features = {"no": "valid answer"}
+    started = start(client, auth_headers, name="Todo")
+    job = wait_for_job(client, auth_headers, started["job_id"])
+    assert job["status"] == "succeeded", job
+    gen = client.get(f"/api/projects/{started['project']['id']}/generation", headers=auth_headers).json()
+    assert gen["features"] is None  # not checked: shown without ticks

@@ -22,6 +22,12 @@ from app.services.llm.api_notes import CURRENT_API_NOTES
 from app.services.generation.app_shape import WEB_APP_SHAPE, shape_rules
 from app.services.generation.code_checks import check_code
 
+# Shared with the prompts that change code. Inline handlers break silently when the function is defined inside
+# another function (e.g. a DOMContentLoaded callback), which small models do all the time.
+EVENT_HANDLER_RULE = ("- In browser JavaScript, use addEventListener, never inline onclick: attach every event handler in "
+                      "the script, never with an onclick (or any other on...) attribute in HTML or in HTML built in a "
+                      "JavaScript string.")
+
 SYSTEM = """You are a senior software engineer writing ONE file of a multi-file application.
 
 Output ONLY the raw contents of the requested file: no markdown code fences, no explanations before or after.
@@ -39,6 +45,8 @@ Rules:
   FastAPI/Starlette templates: templates.TemplateResponse(request, "page.html", {"key": value}) (request first),
   never TemplateResponse("page.html", {"request": request}).
 - Never hardcode secrets or API keys; read configuration from environment variables with safe defaults.
+- In browser JavaScript, use addEventListener, never inline onclick: attach every event handler in the script, never
+  with an onclick (or any other on...) attribute in HTML or in HTML built in a JavaScript string.
 - The code must work on Windows (use pathlib / os.path, no shell-specific tricks).
 - If the file is intentionally empty (e.g. a package marker), output a single comment line
   (for JSON output {}).

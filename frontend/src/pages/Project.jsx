@@ -190,8 +190,7 @@ function AppOverview({ project, gen, onJob }) {
           {req.functional_requirements?.length > 0 && (
             <>
               <h3>{project.status === 'ready' ? 'What it can do' : 'Planned features'}</h3>
-              {project.status !== 'ready' && <p className="muted small">The build hasn't finished, so these are what was planned, not what works yet.</p>}
-              <ul className={project.status === 'ready' ? 'ticks' : 'ticks planned'}>{req.functional_requirements.map((r, i) => <li key={i}><RichText text={typeof r === 'string' ? r : r.description || r.title} /></li>)}</ul>
+              <FeatureList ready={project.status === 'ready'} planned={req.functional_requirements} checked={gen.features} />
             </>
           )}
           {project.status !== 'needs_input' && <Choices questions={gen.questions} />}
@@ -216,6 +215,32 @@ function AppOverview({ project, gen, onJob }) {
       <p className="muted small">Your request: “{gen.prompt}”</p>
     </>
   )
+}
+
+// A feature gets a tick only when the code for it was found (the AI points at it, the app checks it is there).
+export function FeatureList({ ready, planned, checked }) {
+  const text = (r) => (typeof r === 'string' ? r : r.description || r.title)
+  if (!ready) {
+    return <>
+      <p className="muted small">The build hasn't finished, so these are what was planned, not what works yet.</p>
+      <ul className="ticks planned">{planned.map((r, i) => <li key={i}><RichText text={text(r)} /></li>)}</ul>
+    </>
+  }
+  if (!checked) {
+    return <>
+      <p className="muted small">These were planned. The code hasn't been checked for them, so open the app to see what works.</p>
+      <ul className="ticks planned">{planned.map((r, i) => <li key={i}><RichText text={text(r)} /></li>)}</ul>
+    </>
+  }
+  const missing = checked.filter((f) => !f.confirmed).length
+  return <>
+    {missing > 0 && <p className="muted small">{missing === checked.length ? 'The check found the code for none of these.' : `The check couldn't find the code for ${missing === 1 ? 'one of these' : `${missing} of these`}.`} Ask for a change to add {missing === 1 ? 'it' : 'them'}.</p>}
+    <ul className="ticks">{checked.map((f, i) => (
+      <li key={i} className={f.confirmed ? '' : 'unconfirmed'}>
+        <RichText text={f.text} />{!f.confirmed && <span className="muted small"> (not found in the code)</span>}
+      </li>
+    ))}</ul>
+  </>
 }
 
 // What the AI decided by itself because the request didn't say (e.g. a short or vague request).

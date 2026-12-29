@@ -940,6 +940,8 @@ pre.md-code.plain { white-space: pre-wrap; }
 /* Features of a build that did not finish: planned, not done (no green tick) */
 ul.ticks.planned li::before { background: transparent; border: 1.5px dashed var(--line-3); box-sizing: border-box; }
 ul.ticks.planned li::after { display: none; }
+ul.ticks li.unconfirmed::before { background: transparent; border: 1.5px dashed var(--line-3); box-sizing: border-box; }
+ul.ticks li.unconfirmed::after { display: none; }
 
 /* Sidebar "Recent": every row stays inside the sidebar; long names end in "…" (full name on hover) */
 .side-nav, .side-section { min-width: 0; }

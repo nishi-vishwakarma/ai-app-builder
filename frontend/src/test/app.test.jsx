@@ -11,7 +11,7 @@ import { DeleteDialog } from '../pages/Project.jsx'
 import { TestResult, TestTab } from '../components/Testing.jsx'
 import { ChangeTab, Review } from '../components/Changes.jsx'
 import Settings, { Problems } from '../pages/Settings.jsx'
-import { Choices, Overview } from '../pages/Project.jsx'
+import { Choices, FeatureList, Overview } from '../pages/Project.jsx'
 import { QualityNotes, plainIssue } from '../components/QualityNotes.jsx'
 import { SendToGitHub, changeName } from '../components/SendToGitHub.jsx'
 import { GitHubAccount, GitHubReturnNotice } from '../components/GitHubConnect.jsx'
@@ -197,6 +197,24 @@ describe('change review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(onRetry).toHaveBeenCalledWith('add the option to delete a habit'))
     expect(calls.some((c) => c.path === '/api/projects/1/changes/reject')).toBe(true) // the old one is discarded first
+  })
+})
+
+describe('what it can do', () => {
+  it('ticks only the features whose code was found', () => {
+    const { container } = render(<FeatureList ready planned={['Add a habit', 'Delete a habit']}
+      checked={[{ text: 'Add a habit', confirmed: true }, { text: 'Delete a habit', confirmed: false }]} />)
+    const items = container.querySelectorAll('ul.ticks li')
+    expect(items[0].className).toBe('')
+    expect(items[1].className).toBe('unconfirmed')
+    expect(items[1].textContent).toMatch(/not found in the code/)
+    expect(screen.getByText(/couldn't find the code for one of these/)).toBeInTheDocument()
+  })
+
+  it('ticks nothing when the code was never checked', () => {
+    const { container } = render(<FeatureList ready planned={['Add a habit']} checked={null} />)
+    expect(container.querySelector('ul.ticks.planned')).not.toBeNull()
+    expect(screen.getByText(/hasn't been checked/)).toBeInTheDocument()
   })
 })
 

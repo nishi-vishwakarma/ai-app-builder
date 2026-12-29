@@ -7,12 +7,15 @@ job id. Progress: ``GET /api/jobs/{job_id}`` or the live stream
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Request, status
 
 from app.api.deps import CurrentUser, GenerationDep, SessionDep, get_owned_project
 from app.core.exceptions import NotFoundError
 from app.models.generation import Generation
 from app.models.project import Project
+from app.services.generation.feature_check import feature_view
 from app.schemas.project import (
     ClarificationQuestionOut,
     ClarifyIn,
@@ -73,8 +76,9 @@ async def retry(project_id: int, user: CurrentUser, request: Request, service: G
     return out
 
 
-def generation_out(generation: Generation) -> GenerationOut:
+def generation_out(generation: Generation, root: Path | None = None) -> GenerationOut:
     requirements = generation.requirements or {}
+    features = [r if isinstance(r, str) else str(r) for r in requirements.get("functional_requirements") or []]
     answers = {c["index"]: c["answer"] for c in generation.clarifications or [] if c.get("source") == "user"}
     questions = [
         ClarificationQuestionOut(
@@ -102,6 +106,8 @@ def generation_out(generation: Generation) -> GenerationOut:
         manifest=generation.manifest,
         files=[GeneratedFileOut.model_validate(f) for f in generation.files or []],
         validation=generation.validation,
+        # Checked against the files now: a feature is "done" only while the code the AI pointed at is there.
+        features=feature_view(features, (generation.options or {}).get("features"), root),
         warnings=generation.warnings or [],
         correction_attempts=generation.correction_attempts,
         run_count=generation.run_count,
@@ -123,4 +129,4 @@ def get_generation(project_id: int, user: CurrentUser, session: SessionDep, serv
     generation = service.latest(session, project.id)
     if generation is None:
         raise NotFoundError("This project has no generation")
-    return generation_out(generation)
+    return generation_out(generation, Path(project.path) if project.path else None)

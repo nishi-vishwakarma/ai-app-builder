@@ -48,6 +48,7 @@ from app.schemas.project import ClarificationAnswer, GenerateIn
 from app.services.generation.app_shape import WEB_APP, choose_shape
 from app.services.generation.architecture_generator import generate_architecture, requirements_brief
 from app.services.generation.code_generator import CodeGenerationError, generate_file
+from app.services.generation.feature_check import ask_which_features
 from app.services.generation.file_planner import PlanningError, finalize_manifest, request_manifest
 from app.services.generation.project_validator import validate_project
 from app.services.generation.prompt_analyzer import normalize_prompt
@@ -456,11 +457,40 @@ class GenerationService:
 
         final = "succeeded" if not report.errors else "validation_failed"
         error = None if final == "succeeded" else _unfixed_message(len(report.errors), attempts)
+        if final == "succeeded":
+            await self._check_features(generation_id, job, gen, analysis.functional_requirements, generated)
         self._update(generation_id, status=final, stage="done", error=error, completed_at=utcnow(), warnings=warnings)
         self._record_summary(generation_id, analysis, architecture, final, len(generated))
         job.progress(100, "Generation finished: " + ("validation passed" if final == "succeeded" else error))
         return {"generation_id": generation_id, "status": final, "validation_status": report.status,
                 "files": len(generated), "errors": len(report.errors)}
+
+    async def _check_features(self, generation_id: int, job: JobContext, gen: Generation, features: list[str],
+                              files: dict[str, str]) -> None:
+        """Which planned features the code really has, for "What it can do" (see feature_check). The build is
+        finished either way: if the AI can't answer, the features are shown as not checked."""
+        if not features:
+            return
+        job.raise_if_cancelled()
+        job.progress(96, "Checking which features the code has")
+        try:
+            claims = await ask_which_features(self.ai, self._ai_context(gen, "generation.features"), features=features,
+                                              files=files, context_chars=self.settings.generation_context_chars)
+        except JobCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the app is built: never fail it here
+            job.log(f"Could not check the features against the code: {getattr(exc, 'message', None) or exc}",
+                    level="warning")
+            return
+        if not claims:  # an answer about none of the features is no answer
+            job.log("The feature check gave no answer for any feature", level="warning")
+            return
+        opts = dict(gen.options or {})
+        opts["features"] = claims
+        self._update(generation_id, options=opts)
+        gen.options = opts
+        job.log(f"Features found in the code: {sum(1 for c in claims if c['implemented'])} of {len(features)} (as "
+                "claimed by the AI; each is checked against the files before it is shown as done)")
 
     def _project_path(self, project_id: int) -> str:
         with self.db.session() as session:

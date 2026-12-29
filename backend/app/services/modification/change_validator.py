@@ -25,6 +25,7 @@ from typing import Any
 from app.services.code_analysis.code_analyzer import FileAnalysis, analyze_file
 from app.services.code_analysis.code_indexer import IndexResult
 from app.services.generation.code_checks import check_code
+from app.services.generation.inline_handlers import check_inline_handlers
 from app.services.code_analysis.dependency_analyzer import internal_import_graph, package_mains, parse_manifests
 from app.services.code_analysis.project_scanner import ScannedFile
 from app.services.generation.project_validator import (
@@ -162,6 +163,19 @@ def validate_changes(
                 issues.append(_issue("error", "security", "Adds what looks like a hard-coded secret; "
                                      "read it from an environment variable instead", path))
                 break
+
+    # ---- inline handlers (onclick="name()") the page can't reach, in the files the change writes. One that was
+    # already there counts too: the change copies it, and the AI can fix it while it is changing the file.
+    pages = {f.path: f.text for f in index.files if f.text is not None
+             and f.path.lower().endswith((".html", ".htm", ".js", ".mjs", ".cjs"))}
+    pages.update({p: t for p, t in proposed.items() if t is not None and p.lower().endswith(
+        (".html", ".htm", ".js", ".mjs", ".cjs"))})
+    for gone in [p for p, t in proposed.items() if t is None]:
+        pages.pop(gone, None)
+    written = {p for p, t in proposed.items() if t is not None}
+    for found in check_inline_handlers(pages):
+        if found.file in written:
+            issues.append(_issue("error", "pages", found.message, found.file))
 
     # ---- dependency declarations after the change
     files_after: list[ScannedFile] = []
