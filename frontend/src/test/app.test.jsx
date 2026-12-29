@@ -179,6 +179,25 @@ describe('change review', () => {
     expect(sent).toEqual({ modification_id: 5, approve_deletions: true, run_tests: true, allow_host_execution: true })
     expect(await screen.findByText(/Change applied/)).toBeInTheDocument() // toast
   })
+
+  it('says what the check still found and can ask the AI again', async () => {
+    const mod = { id: 6, prompt: 'add the option to delete a habit', approval_status: 'pending', summary: 'Adds Delete', options: {},
+      requires: ['accept_validation_errors'], warnings: ['The AI stopped answering before it could fix every problem the check found'],
+      validation: { passed: false, errors: [{ file: 'app.js', check: 'syntax', message: 'The change introduces a syntax error: line 40: unexpected syntax' }] },
+      files: [{ path: 'app.js', action: 'modify', additions: 5, deletions: 1, diff: '+x', description: '' }] }
+    const calls = fakeApi({
+      'GET /api/projects/1/changes/6': () => mod,
+      'POST /api/projects/1/changes/reject': () => ({}),
+    })
+    const onRetry = vi.fn()
+    wrap(<Review projectId={1} modId={6} onRetry={onRetry} />)
+    expect(await screen.findByText(/found a problem the AI couldn't fix/)).toBeInTheDocument()
+    expect(screen.getByText('app.js: The change introduces a syntax error: line 40: unexpected syntax')).toBeInTheDocument()
+    expect(screen.getByText(/stopped answering/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(onRetry).toHaveBeenCalledWith('add the option to delete a habit'))
+    expect(calls.some((c) => c.path === '/api/projects/1/changes/reject')).toBe(true) // the old one is discarded first
+  })
 })
 
 describe('settings', () => {

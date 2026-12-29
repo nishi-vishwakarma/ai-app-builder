@@ -26,6 +26,7 @@ from app.services.generation.code_generator import TRUNCATED_REASONS, outline, s
 from app.services.llm.base_provider import ChatMessage, CompletionRequest, CompletionResult
 from app.services.llm.provider_manager import AIContext, ProviderManager
 from app.services.modification.request_budget import with_shrinking_context
+from app.services.modification.snippet_merge import merge_snippet
 from app.services.llm.api_notes import CURRENT_API_NOTES
 
 EDIT_BLOCK = re.compile(
@@ -344,14 +345,41 @@ async def _rewrite_file(
     for attempt in (1, 2):
         result = await with_shrinking_context(complete, context_chars)
         results.append(result)
-        content = strip_code_fences(result.text).replace("\r\n", "\n")
+        content = _code_of(result.text).replace("\r\n", "\n")
         if result.finish_reason in TRUNCATED_REASONS:
             note = "\n\nYour previous answer was cut off. Return only the file, with no explanations."
-        elif len(content.strip()) < len(current.strip()) // 3:  # most of the file is missing: not a whole file
+            continue
+        if _looks_partial(current, content):  # e.g. only the changed function: put it in its place in the file
+            merged = merge_snippet(path, current, content)
+            if merged is not None:
+                return PatchResult(merged if merged.endswith("\n") else merged + "\n", results, attempt)
+        if len(content.strip()) < len(current.strip()) // 3:  # most of the file is missing: not a whole file
             note = f"\n\nYour previous answer was not the whole file. Return ALL of `{path}`, with the change made."
         else:
             return PatchResult(content if content.endswith("\n") else content + "\n", results, attempt)
-    raise PatchGenerationError(f"The AI could not write the whole updated {path}")
+    raise PatchGenerationError(f"The AI on your computer could not write the whole updated {path} in 2 tries. "
+                               "Press Try again, or choose a stronger AI in Settings.")
+
+
+def _code_of(answer: str) -> str:
+    """The code in an answer: without a fence around all of it, or the longest fenced block when there is text around."""
+    text = strip_code_fences(answer)
+    if text is answer and "```" in answer:
+        blocks = re.findall(r"```[^\n`]*\n(.*?)```", answer, flags=re.S)
+        if blocks:
+            return max(blocks, key=len)
+    return text
+
+
+def _first_line(text: str) -> str:
+    return next((line.strip() for line in text.split("\n") if line.strip()), "")
+
+
+def _looks_partial(current: str, answer: str) -> bool:
+    """An answer shorter than the file that does not even start like it, or one missing most of the file."""
+    if len(answer.strip()) < len(current.strip()) // 3:
+        return True
+    return answer.count("\n") < current.count("\n") and _first_line(answer) != _first_line(current)
 
 
 async def create_file(

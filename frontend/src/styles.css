@@ -386,6 +386,7 @@ ul.file-changes li { border: 1px solid var(--line); border-radius: 10px; padding
 .diff .del { background: var(--bad-soft); color: var(--text); }
 .diff .hunk { color: var(--faint); background: var(--surface-2); }
 .decide { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
+.check-problems { margin: 6px 0; padding-left: 18px; overflow-wrap: anywhere; }
 .applied { display: inline-flex; gap: 8px; align-items: center; background: var(--ok-soft); color: var(--ok-text); padding: 8px 12px; border-radius: 8px; font-weight: 500; }
 
 /* ---- test results ---- */

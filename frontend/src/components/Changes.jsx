@@ -85,14 +85,14 @@ export function ChangeTab({ projectId, onChanged, github = false, refreshKey }) 
         </Note>
       )}
       {work?.job && <Progress key={work.job} jobId={work.job} kind="change" title="The AI is preparing your change" onDone={prepared} />}
-      {work && ready && <Review projectId={projectId} modId={work.mod} onChanged={onChanged} />}
+      {work && ready && <Review projectId={projectId} modId={work.mod} onChanged={onChanged} onRetry={send} />}
       {github && <SendToGitHub projectId={projectId} refreshKey={refreshKey} />}
     </>
   )
 }
 
 // Shows a proposed change in plain words, with the code differences one click away; apply / discard / undo.
-export function Review({ projectId, modId, onChanged, compact = false }) {
+export function Review({ projectId, modId, onChanged, onRetry, compact = false }) {
   const [mod, setMod] = useState(null)
   const [confirmed, setConfirmed] = useState({})
   const [check, setCheck] = useState(null) // tests started after applying: { job, exec }
@@ -128,6 +128,15 @@ export function Review({ projectId, modId, onChanged, compact = false }) {
   }
   if (!mod) return error ? <ErrorNote error={error} /> : <Spinner label="Loading the change…" />
   const isFix = mod.options?.origin === 'debug'
+  const pending = mod.approval_status === 'pending'
+  const problems = pending ? (mod.validation?.errors || []) : []
+  const retry = async () => { // discard this one and ask the AI for the change again
+    setBusy(true); setError(null)
+    try {
+      await api(`/api/projects/${projectId}/changes/reject`, { method: 'POST', body: { modification_id: modId } })
+      onRetry(mod.prompt)
+    } catch (e) { setError(e); setBusy(false) }
+  }
   const [label, cls] = MOD_STATUS[mod.approval_status] || [mod.approval_status, '']
   const needs = mod.requires || []
   return (
@@ -157,7 +166,22 @@ export function Review({ projectId, modId, onChanged, compact = false }) {
           ))}
         </ul>
       )}
-      {mod.approval_status === 'pending' && (
+      {problems.length > 0 && (
+        <Note kind="bad">
+          <div>
+            <strong>The automatic check found {problems.length === 1 ? 'a problem' : `${problems.length} problems`} the AI couldn't fix:</strong>
+            <ul className="check-problems">
+              {problems.slice(0, 5).map((p, i) => <li key={i}>{p.file ? `${p.file}: ` : ''}{p.message}</li>)}
+            </ul>
+            {onRetry ? 'You can ask the AI to try again, or apply it anyway and fix it later.' : 'You can discard it, or apply it anyway and fix it later.'}
+          </div>
+          {onRetry && <button className="primary small" disabled={busy} onClick={retry}><Icon name="refresh" size={13} />Try again</button>}
+        </Note>
+      )}
+      {pending && mod.warnings?.length > 0 && (
+        <ul className="muted small check-problems">{mod.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+      )}
+      {pending && (
         <div className="decide">
           {needs.map((r) => (
             <label key={r} className="check"><input type="checkbox" checked={!!confirmed[r]}

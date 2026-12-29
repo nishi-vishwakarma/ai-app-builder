@@ -304,7 +304,14 @@ the AI on your computer may take up to 30 minutes (`BROWSER_AI_TIMEOUT_SECONDS`,
 answering; keep the laptop on its charger, as it is much slower on battery.
 When the AI on your computer changes a file of up to 250 lines, it writes the whole updated file instead of edit
 blocks: small models can't keep to the edit-block format (one wrote the same blocks over and over until it was cut
-off). You still see only the difference before anything is applied.
+off). You still see only the difference before anything is applied. If it sends back only the function it changed,
+that function is put in place of the one with the same name (only when that is clearly safe; otherwise it is asked
+again).
+
+When the automatic check finds a problem in a change, the AI is shown the code around the line in question (small
+models can't count lines) and gets up to 3 tries to fix it. A try that makes things worse is not kept. If problems
+remain, or the AI stops answering partway, you still get the change: the page lists what the check found, and you
+can press Try again or apply it anyway.
 
 ### Email confirmation and password reset (Brevo)
 

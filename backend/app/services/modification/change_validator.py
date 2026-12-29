@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import json
+import re
 import tomllib
 from collections import defaultdict
 from pathlib import PurePosixPath
@@ -235,9 +236,25 @@ def validate_changes(
     }
 
 
-def problems_by_file(report: dict[str, Any]) -> dict[str, list[str]]:
+def problems_by_file(report: dict[str, Any], texts: dict[str, str | None] | None = None) -> dict[str, list[str]]:
+    """Each file's problems, for the AI to fix. With ``texts`` (path -> content), a problem that names a line also
+    shows the code around it: small models cannot count lines, so "line 40" alone does not tell them where to look."""
     out: dict[str, list[str]] = {}
     for issue in report["errors"]:
         if issue["file"]:
-            out.setdefault(issue["file"], []).append(f"[{issue['check']}] {issue['message']}")
+            text = (texts or {}).get(issue["file"])
+            out.setdefault(issue["file"], []).append(
+                f"[{issue['check']}] {issue['message']}" + (_code_around(text, issue["message"]) if text else ""))
     return out
+
+
+def _code_around(text: str, message: str, before: int = 3, after: int = 2) -> str:
+    match = re.search(r"\bline (\d+)", message)
+    lines = text.split("\n")
+    if not match or not 1 <= int(match.group(1)) <= len(lines):
+        return ""
+    number = int(match.group(1))
+    shown = [f"{'>>' if n == number else '  '} {n:4d} | {lines[n - 1]}"
+             for n in range(max(1, number - before), min(len(lines), number + after) + 1)]
+    return (f"\n  The code around line {number} (marked >>; the mistake may also be just before it):\n"
+            + "\n".join("    " + s for s in shown))

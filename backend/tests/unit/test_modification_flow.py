@@ -536,3 +536,32 @@ def test_a_change_can_be_asked_for_while_the_app_runs_but_not_during_other_work(
         session.add(Execution(project_id=env.pid, user_id=uid, job_id="tests-running", kind="test", command="pytest",
                               status="running"))
     assert "already running" in env.modify(expect=409)["error"]["message"]
+
+
+def test_a_correction_that_makes_it_worse_is_not_kept(env: Env) -> None:
+    broken = block("def list_items():\n    return ITEMS", "def list_items(:\n    return ITEMS")
+    worse = block("def list_items(:", 'TOKEN = "gsk_' + "a" * 32 + '"\ndef list_items(:')  # adds a second problem
+    env.script.edits["app/store.py"] = [broken, worse, block("def x():", "y")]
+    mod, job = env.propose()
+    assert job["status"] == "succeeded" and mod["approval_status"] == "pending"
+    store = next(f for f in mod["files"] if f["path"] == "app/store.py")
+    assert "gsk_" not in store["diff"] and len(mod["validation"]["errors"]) == 1
+
+
+def test_the_ai_stopping_during_corrections_still_shows_the_change(env: Env) -> None:
+    import httpx
+
+    env.script.edits["app/store.py"] = [block("def list_items():\n    return ITEMS", "def list_items(:\n    return ITEMS")]
+    script = env.script
+
+    def responder(provider: str, body: dict) -> str:
+        if "proposed version of" in json.dumps(body):
+            raise httpx.ConnectError("the AI went away")
+        return script(provider, body)
+
+    env.fake_ai.responder = responder
+    mod, job = env.propose()
+    assert job["status"] == "succeeded" and mod["approval_status"] == "pending", job
+    assert mod["validation"]["passed"] is False and "accept_validation_errors" in mod["requires"]
+    assert any("stopped answering" in w for w in mod["warnings"])
+    assert env.read("app/store.py") == STORE  # nothing applied

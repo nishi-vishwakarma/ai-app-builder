@@ -425,8 +425,10 @@ class ModificationService:
         job.progress(78, "Validating the proposed changes")
         report = await asyncio.to_thread(validate_changes, index, originals, proposed)
         attempts = 0
-        while not report["passed"] and attempts < s.max_correction_attempts and not job_out_of_time():
-            fixable = {p: probs for p, probs in problems_by_file(report).items() if proposed.get(p) is not None}
+        best_proposed, best_report = dict(proposed), report  # a correction can make things worse: keep the best
+        ai_stopped = False
+        while not report["passed"] and attempts < s.max_correction_attempts and not job_out_of_time() and not ai_stopped:
+            fixable = {p: probs for p, probs in problems_by_file(report, proposed).items() if proposed.get(p) is not None}
             if not fixable:
                 break
             attempts += 1
@@ -443,12 +445,22 @@ class ModificationService:
                     proposed[path] = related[path] = result.content
                 except PatchGenerationError as exc:
                     job.log(f"Correction of {path} failed: {exc}", level="warning")
-                except AIUnavailableError:
+                except AIUnavailableError as exc:
+                    # The change is already made: show it with what is still wrong instead of throwing it away.
                     if not job_out_of_time():
-                        raise
-                    # Out of time: keep the change as it is (the check result below says what is still wrong).
+                        job.log(f"The AI stopped answering during the corrections: {exc}", level="warning")
+                        warnings.append("The AI stopped answering before it could fix every problem the check found")
+                    ai_stopped = True
                     break
             report = await asyncio.to_thread(validate_changes, index, originals, proposed)
+            if len(report["errors"]) < len(best_report["errors"]):
+                best_proposed, best_report = dict(proposed), report
+        if len(report["errors"]) > len(best_report["errors"]):
+            job.log(f"The corrections made it worse ({len(report['errors'])} problems instead of "
+                    f"{len(best_report['errors'])}); keeping the better version", level="warning")
+            proposed.update(best_proposed)
+            related.update({p: t for p, t in best_proposed.items() if t is not None})
+            report = best_report
         if not report["passed"] and job_out_of_time():
             job.log("The time limit was reached; the remaining corrections were skipped", level="warning")
             warnings.append("The time limit was reached before every problem could be corrected")
